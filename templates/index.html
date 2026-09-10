@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Webom AI | AI Review Assistant</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f5f8ff;color:#17233d}
+nav{display:flex;justify-content:space-between;align-items:center;padding:22px 7%;background:#fff}
+.logo{font-size:25px;font-weight:800;color:#17233d}
+.logo span{color:#09b6ed}
+nav a{margin-left:22px;text-decoration:none;color:#17233d;font-weight:600}
+.btn{display:inline-block;text-decoration:none;cursor:pointer;padding:13px 22px;border-radius:9px;font-weight:bold}
+.btn-primary{background:#09b6ed;color:#fff}
+.btn-outline{border:1px solid #09b6ed;color:#0879d1}
+.hero{padding:85px 7%;display:flex;align-items:center;justify-content:space-between;gap:50px}
+.hero-text{max-width:600px}
+.badge{display:inline-block;background:#e3f7ff;color:#0879d1;padding:9px 14px;border-radius:30px;font-weight:bold}
+h1{font-size:54px;line-height:1.1;margin:22px 0}
+.hero p{font-size:19px;line-height:1.7;color:#667085}
+.hero-buttons{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.hero-card{background:#17233d;color:#fff;padding:35px;border-radius:25px;max-width:390px;box-shadow:0 18px 40px #17233d33}
+.hero-card h2{margin-top:0}
+.hero-card p{color:#d9e2f2}
+section{padding:65px 7%}
+.section-title{text-align:center;margin-bottom:35px}
+.section-title h2{font-size:35px;margin:0 0 12px}
+.section-title p{color:#667085}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{background:#fff;padding:28px;border-radius:16px;box-shadow:0 7px 25px #0000000a}
+.card h3{margin-top:0}
+.card p{color:#667085;line-height:1.6}
+.pricing{display:grid;grid-template-columns:repeat(2,1fr);gap:25px;max-width:850px;margin:auto}
+.price{background:#fff;padding:30px;border-radius:18px;border:1px solid #e3e8f2}
+.price strong{font-size:38px}
+.price ul{padding-left:20px;line-height:2;color:#667085}
+.contact{background:#17233d;color:#fff;text-align:center}
+.contact p{color:#d9e2f2}
+footer{text-align:center;padding:22px;background:#101a31;color:#d9e2f2}
+@media(max-width:800px){
+.hero{flex-direction:column;padding-top:55px}
+h1{font-size:40px}
+.cards,.pricing{grid-template-columns:1fr}
+nav{padding:18px 5%}
+nav a{margin-left:10px;font-size:14px}
+section{padding:50px 5%}
+}
+</style>
+</head>
+<body>
+
+<nav>
+<div class="logo">Webom <span>AI</span></div>
+<div>
+<a href="#features">Features</a>
+<a href="#pricing">Pricing</a>
+<a href="/client-login">Client Login</a>
+<a class="btn btn-primary" href="/login">Admin Login</a>
+</div>
+</nav>
+
+<section class="hero">
+<div class="hero-text">
+<span class="badge">AI-Powered Google Review Assistant</span>
+<h1>Get better customer reviews with less effort.</h1>
+<p>Webom AI helps businesses collect customer feedback, generate natural review suggestions and send customers directly to Google Reviews.</p>
+<div class="hero-buttons">
+<a class="btn btn-primary" href="#pricing">Get Started</a>
+<a class="btn btn-outline" href="/r/avc">View Demo</a>
+</div>
+</div>
+<div class="hero-card">
+<h2>Turn feedback into reviews</h2>
+<p>Simple questions. Natural AI-generated review suggestions. One click to continue to Google.</p>
+<a class="btn btn-primary" href="/r/avc">Try Demo</a>
+</div>
+</section>
+
+<section id="features">
+<div class="section-title">
+<h2>Everything your business needs</h2>
+<p>A simple review collection system for your customers.</p>
+</div>
+<div class="cards">
+<div class="card"><h3>AI Review Suggestions</h3><p>Customers answer a few questions and receive natural review suggestions.</p></div>
+<div class="card"><h3>Google Review Link</h3><p>Send customers directly to your Google review page after they choose a review.</p></div>
+<div class="card"><h3>QR Code</h3><p>Print your QR code and let customers open your review page instantly.</p></div>
+</div>
+</section>
+
+<section id="pricing">
+<div class="section-title">
+<h2>Simple pricing</h2>
+<p>Choose the plan that fits your business.</p>
+</div>
+<div class="pricing">
+<div class="price"><h3>Normal Plan</h3><strong>₹700</strong><p>per month</p><ul><li>AI review assistant</li><li>Google review link</li><li>QR code</li><li>Client dashboard</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Normal Plan', '₹700'); return false;">Order on WhatsApp</a></div>
+<div class="price"><h3>Advanced Plan</h3><strong>₹1,200</strong><p>per month</p><ul><li>Everything in Normal</li><li>Priority support</li><li>Advanced business setup</li><li>Custom improvements</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Advanced Plan', '₹1,200'); return false;">Order on WhatsApp</a></div>
+</div>
+</section>
+
+<section class="contact" id="contact">
+<h2>Ready to improve your reviews?</h2>
+<p>Contact us to get Webom AI set up for your business.</p>
+<a class="btn btn-primary" href="mailto:your@email.com?subject=Webom AI Enquiry">Contact Webom AI</a>
+</section>
+
+<footer>© 2026 Webom AI. All rights reserved.</footer>
+
+
+<div id="orderModal" class="order-modal" aria-hidden="true">
+  <div class="order-modal-card">
+    <button type="button" class="order-close" onclick="closeOrderForm()" aria-label="Close">&times;</button>
+    <h2>Order on WhatsApp</h2>
+    <p id="selectedPlanText">Selected plan: Normal Plan — ₹700/month</p>
+    <form id="whatsappOrderForm">
+      <input type="hidden" id="selectedPlan">
+      <input type="hidden" id="selectedPrice">
+      <label for="customerName">Name</label>
+      <input id="customerName" type="text" required>
+      <label for="businessName">Business Name</label>
+      <input id="businessName" type="text" required>
+      <label for="customerPhone">Mobile Number</label>
+      <input id="customerPhone" type="tel" required>
+      <label for="customerEmail">Email</label>
+      <input id="customerEmail" type="email" required>
+      <button type="submit" class="btn btn-primary order-submit">Continue to WhatsApp</button>
+    </form>
+  </div>
+</div>
+<style>
+.order-modal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:20px}
+.order-modal.show{display:flex}
+.order-modal-card{position:relative;width:min(480px,100%);background:#fff;border-radius:18px;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.order-modal-card h2{margin:0 0 8px;color:#17233f}.order-modal-card p{margin:0 0 20px;color:#58708f}
+.order-modal-card label{display:block;font-weight:600;margin:12px 0 6px;color:#17233f}
+.order-modal-card input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d8dee9;border-radius:9px;font-size:15px}
+.order-close{position:absolute;right:14px;top:8px;border:0;background:none;font-size:30px;cursor:pointer;color:#17233f}
+.order-submit{border:0;margin-top:18px}
+</style>
+<script>
+const WHATSAPP_NUMBER = "919012675893"; // Replace with your WhatsApp number.
+
+function openOrderForm(plan, price) {
+  document.getElementById("selectedPlan").value = plan;
+  document.getElementById("selectedPrice").value = price;
+  document.getElementById("selectedPlanText").textContent =
+    "Selected plan: " + plan + " — " + price + "/month";
+  document.getElementById("orderModal").classList.add("show");
+  document.getElementById("orderModal").setAttribute("aria-hidden", "false");
+}
+function closeOrderForm() {
+  document.getElementById("orderModal").classList.remove("show");
+  document.getElementById("orderModal").setAttribute("aria-hidden", "true");
+}
+document.getElementById("whatsappOrderForm").addEventListener("submit", function(event) {
+  event.preventDefault();
+  const plan = document.getElementById("selectedPlan").value;
+  const price = document.getElementById("selectedPrice").value;
+  const name = document.getElementById("customerName").value.trim();
+  const business = document.getElementById("businessName").value.trim();
+  const phone = document.getElementById("customerPhone").value.trim();
+  const email = document.getElementById("customerEmail").value.trim();
+  const message =
+    "Hello Webom AI,\n\nI want to order a plan.\n\n" +
+    "Plan: " + plan + "\nPrice: " + price + "/month\n\n" +
+    "Customer Information:\nName: " + name + "\nBusiness Name: " + business +
+    "\nMobile Number: " + phone + "\nEmail: " + email +
+    "\n\nPlease guide me through the next steps.";
+  if (WHATSAPP_NUMBER === "919999999999") {
+    alert("Please add your WhatsApp number in index.html first.");
+    return;
+  }
+  window.open("https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(message), "_blank");
+});
+</script>
+
+</body>
+</html>

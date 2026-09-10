@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="refresh" content="60">
+<title>Client Dashboard | Webom AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f8fc;font-family:Arial,sans-serif;color:#17233d}
+header{background:#17233d;color:white;padding:20px 6%;display:flex;justify-content:space-between;align-items:center}
+header a{color:white;text-decoration:none;background:#ef476f;padding:10px 16px;border-radius:8px}
+main{max-width:1100px;margin:35px auto;padding:0 20px}.welcome{margin-bottom:25px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+.card{background:white;padding:25px;border-radius:15px;box-shadow:0 5px 20px #0000000d}
+.card h3{margin-top:0}.value{font-size:20px;font-weight:bold;word-break:break-word}
+.status-active{color:#16803c}.status-inactive{color:#d92d20}
+.btn{display:inline-block;margin-top:15px;padding:12px 16px;background:#09b6ed;color:white;border-radius:8px;text-decoration:none}
+.disabled{background:#98a2b3;pointer-events:none}.copy{width:100%;padding:11px;border:1px solid #ddd;border-radius:8px;margin-top:10px}
+.notice{padding:16px;background:#fff0f0;color:#c62828;border-radius:10px;margin-bottom:20px}.subscription-card{border:1px solid #dbe7f3}.whatsapp-btn{background:#16803c}
+</style><style>
+.password-card form{display:flex;flex-direction:column;gap:7px;max-width:360px}
+.password-card label{font-weight:600;margin-top:6px}
+.password-card input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #cfd7e3;border-radius:8px;font-size:16px}
+.password-card button{margin-top:10px;align-self:flex-start;border:0;border-radius:8px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer}
+.password-help{font-size:14px;color:#58708f;margin:6px 0 10px}
+.alert{padding:12px 14px;border-radius:8px;margin:0 0 18px;font-weight:600}
+</style>
+</head>
+<body>
+<header><strong>Webom AI — Client Portal</strong><a href="/client-logout">Logout</a></header>
+<main>
+<div class="welcome"><h1>Welcome, {{client["company_name"]}}</h1><p>Your business details and review tools.</p>
+{% with messages = get_flashed_messages() %}
+{% if messages %}{% for message in messages %}<div class="alert">{{ message }}</div>{% endfor %}{% endif %}
+{% endwith %}</div>
+{% if expired or status != "Active" %}
+<div class="notice">Your plan is inactive. You can still log in, but the review page and QR code will remain unavailable until your plan is renewed.</div>
+{% endif %}
+<div class="grid">
+<div class="card"><h3>Client ID</h3><div class="value">{{client["client_code"]}}</div></div>
+<div class="card"><h3>Business Name</h3><div class="value">{{client["company_name"]}}</div></div>
+<div class="card"><h3>Account Email</h3><div class="value">{{client["client_email"]}}</div></div>
+<div class="card password-card" id="changePasswordForm">
+<h3>Change Password</h3>
+<p class="password-help">Enter your current password, then choose and confirm your new password.</p>
+<form method="POST" action="/client-change-password">
+<label for="current_password">Current Password</label>
+<input id="current_password" type="password" name="current_password" placeholder="Enter current password" autocomplete="current-password" required>
+<label for="new_password">New Password</label>
+<input id="new_password" type="password" name="new_password" placeholder="Enter new password" minlength="6" autocomplete="new-password" required>
+<label for="confirm_password">Confirm New Password</label>
+<input id="confirm_password" type="password" name="confirm_password" placeholder="Re-enter new password" minlength="6" autocomplete="new-password" required>
+<button type="submit">Change Password</button>
+</form>
+</div>
+<div class="card"><h3>Account Status</h3><div class="value {{'status-active' if status=='Active' else 'status-inactive'}}">{{status}}</div><p>{{days_remaining}} days left</p></div>
+<div class="card"><h3>Google Review Link</h3><a class="btn {{'disabled' if status!='Active' else ''}}" href="{{client['google_review_url']}}" target="_blank">Open Google Reviews</a></div>
+<div class="card"><h3>Your Review Page</h3><input class="copy" value="{{review_page_url}}" readonly onclick="this.select()"><a class="btn {{'disabled' if status!='Active' else ''}}" href="{{review_page_url}}" target="_blank">Open Review Page</a></div>
+<div class="card">
+<h3>QR Code</h3>
+<p>Use this QR code to collect customer reviews.</p>
+<a href="{{url_for('download_qr', client_id=client['id'])}}" style="text-decoration:none;">
+  <button type="button">Download QR</button>
+</a>
+</div>
+
+<div class="card subscription-card">
+<h3>Extend Subscription</h3>
+<p>Need more time? Contact Webom AI on WhatsApp to renew or extend your subscription.</p>
+<a class="btn whatsapp-btn" href="{{whatsapp_extend_url}}" target="_blank" rel="noopener">Request Extension on WhatsApp</a>
+</div>
+</div>
+</main></body></html>

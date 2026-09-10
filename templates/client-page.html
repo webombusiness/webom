@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>{{ client.company_name }} - Review Assistant</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #f4f7fb;
+            color: #111827;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            max-width: 920px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 24px;
+            padding: 45px 55px;
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.06);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 50px;
+        }
+
+        .logo {
+            width: 75px;
+            height: 75px;
+            object-fit: contain;
+            border-radius: 15px;
+            margin-bottom: 15px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 42px;
+            text-transform: capitalize;
+        }
+
+        .subtitle {
+            color: #64748b;
+            font-size: 22px;
+            margin-top: 15px;
+        }
+
+        .question {
+            margin-bottom: 42px;
+        }
+
+        .question h2 {
+            font-size: 29px;
+            margin-bottom: 22px;
+        }
+
+        .options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+        }
+
+        .option {
+            border: 1px solid #d7e0f0;
+            background: #fff;
+            color: #1e3a8a;
+            padding: 17px 28px;
+            border-radius: 35px;
+            font-size: 23px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .option:hover {
+            border-color: #4f73ee;
+            background: #f2f5ff;
+        }
+
+        .option.selected {
+            background: #5275ed;
+            border-color: #5275ed;
+            color: white;
+        }
+
+        .generate-btn {
+            width: 100%;
+            border: none;
+            border-radius: 15px;
+            background: #111827;
+            color: white;
+            padding: 20px;
+            font-size: 23px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .generate-btn:hover {
+            background: #1f2937;
+        }
+
+        .generate-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .message {
+            text-align: center;
+            margin-top: 20px;
+            color: #dc2626;
+            font-size: 17px;
+        }
+
+        .results {
+            margin-top: 35px;
+        }
+
+        .review-card {
+            border: 1px solid #dce2eb;
+            background: #fafafa;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 18px;
+        }
+
+        .review-text {
+            font-size: 21px;
+            line-height: 1.6;
+            margin: 0 0 20px;
+        }
+
+        .copy-btn {
+            border: none;
+            background: #111827;
+            color: white;
+            padding: 12px 22px;
+            border-radius: 10px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        .google-btn {
+            display: block;
+            width: 100%;
+            text-align: center;
+            text-decoration: none;
+            background: #16a34a;
+            color: white;
+            padding: 20px;
+            border-radius: 14px;
+            font-size: 21px;
+            margin-top: 25px;
+        }
+
+        .note {
+            text-align: center;
+            color: #64748b;
+            font-size: 15px;
+            margin-top: 28px;
+        }
+
+        @media (max-width: 700px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                padding: 30px 22px;
+                border-radius: 18px;
+            }
+
+            h1 {
+                font-size: 30px;
+            }
+
+            .subtitle {
+                font-size: 18px;
+            }
+
+            .question h2 {
+                font-size: 22px;
+            }
+
+            .option {
+                font-size: 17px;
+                padding: 13px 19px;
+            }
+
+            .generate-btn {
+                font-size: 18px;
+            }
+
+            .review-text {
+                font-size: 18px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+
+        {% if client.logo_url %}
+            <img src="{{ client.logo_url }}" class="logo" alt="Company Logo">
+        {% endif %}
+
+        <h1>{{ client.company_name }}</h1>
+
+        <div class="subtitle">
+            Tap a few answers and we'll write a review you can copy.
+        </div>
+    </div>
+
+
+    <div class="question">
+        <h2>How was the professionalism of our staff?</h2>
+
+        <div class="options" data-question="staff">
+            <button class="option" data-value="Excellent">Excellent</button>
+            <button class="option" data-value="Good">Good</button>
+            <button class="option" data-value="Average">Average</button>
+            <button class="option" data-value="Poor">Poor</button>
+        </div>
+    </div>
+
+
+    <div class="question">
+        <h2>Was your belongings handled with care?</h2>
+
+        <div class="options" data-question="service">
+            <button class="option" data-value="Very carefully">Very carefully</button>
+            <button class="option" data-value="Somewhat carefully">Somewhat carefully</button>
+            <button class="option" data-value="Careless">Careless</button>
+            <button class="option" data-value="Not sure">Not sure</button>
+        </div>
+    </div>
+
+
+    <div class="question">
+        <h2>How satisfied are you with the timeliness of the move?</h2>
+
+        <div class="options" data-question="recommend">
+            <button class="option" data-value="Very satisfied">Very satisfied</button>
+            <button class="option" data-value="Satisfied">Satisfied</button>
+            <button class="option" data-value="Neutral">Neutral</button>
+            <button class="option" data-value="Dissatisfied">Dissatisfied</button>
+        </div>
+    </div>
+
+
+    <button class="generate-btn" id="generateBtn">
+        Generate Review Suggestions
+    </button>
+
+    <div class="message" id="message"></div>
+
+    <div class="results" id="results"></div>
+
+    <div class="note">
+        These are suggestions. Please edit them to reflect your genuine experience.
+    </div>
+
+</div>
+
+
+<script>
+    const answers = {
+        service: "",
+        staff: "",
+        recommend: ""
+    };
+
+    const companyName = {{ client.company_name | tojson }};
+
+    document.querySelectorAll(".options").forEach(group => {
+        const questionName = group.dataset.question;
+
+        group.querySelectorAll(".option").forEach(button => {
+            button.addEventListener("click", () => {
+
+                group.querySelectorAll(".option").forEach(item => {
+                    item.classList.remove("selected");
+                });
+
+                button.classList.add("selected");
+
+                answers[questionName] = button.dataset.value;
+            });
+        });
+    });
+
+
+    document.getElementById("generateBtn").addEventListener("click", async () => {
+
+        const message = document.getElementById("message");
+        const results = document.getElementById("results");
+        const button = document.getElementById("generateBtn");
+
+        if (!answers.service && !answers.staff && !answers.recommend) {
+            message.textContent = "Please select at least one option.";
+            return;
+        }
+
+        message.textContent = "";
+        results.innerHTML = "";
+
+        button.disabled = true;
+        button.textContent = "Generating...";
+
+        try {
+            const response = await fetch("/generate-review", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    company_name: companyName,
+                    service: answers.service,
+                    staff: answers.staff,
+                    recommend: answers.recommend
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Something went wrong.");
+            }
+
+            data.reviews.forEach(review => {
+
+                const card = document.createElement("div");
+                card.className = "review-card";
+
+                const text = document.createElement("p");
+                text.className = "review-text";
+                text.textContent = review;
+
+                const copyButton = document.createElement("button");
+                copyButton.className = "copy-btn";
+                copyButton.textContent = "Copy";
+
+                copyButton.addEventListener("click", async () => {
+                    await navigator.clipboard.writeText(review);
+                    copyButton.textContent = "Copied";
+
+                    setTimeout(() => {
+                        copyButton.textContent = "Copy";
+                    }, 1500);
+                });
+
+                card.appendChild(text);
+                card.appendChild(copyButton);
+
+                results.appendChild(card);
+            });
+
+            const googleButton = document.createElement("a");
+            googleButton.className = "google-btn";
+            googleButton.href = {{ client.google_review_url | tojson }};
+            googleButton.target = "_blank";
+            googleButton.textContent = "Continue to Google Reviews";
+
+            results.appendChild(googleButton);
+
+        } catch (error) {
+            message.textContent = error.message;
+        }
+
+        button.disabled = false;
+        button.textContent = "Generate Review Suggestions";
+    });
+</script>
+
+</body>
+</html>

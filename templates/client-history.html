@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client History | Webom AI</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f5f8fc;margin:0;color:#17233d}
+.wrap{max-width:900px;margin:35px auto;padding:0 18px}
+.card{background:#fff;border-radius:18px;padding:26px;box-shadow:0 8px 25px rgba(0,0,0,.07);margin-bottom:18px}
+h1{margin:0 0 6px}.muted{color:#667085}
+table{width:100%;border-collapse:collapse}th,td{padding:13px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:top}
+th{background:#17233d;color:#fff}.badge{font-weight:700}
+.btn{display:inline-block;padding:10px 15px;border-radius:8px;background:#e8eef6;color:#17233d;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card">
+<h1>Client History</h1>
+<p class="muted"><strong>{{client["company_name"]}}</strong> · {{client["client_code"]}}</p>
+<a class="btn" href="/admin">Back to Admin</a>
+</div>
+<div class="card">
+<table>
+<tr><th>Date</th><th>Activity</th><th>Details</th></tr>
+{% for item in activities %}
+<tr>
+<td>{{item["created_at"]}}</td>
+<td class="badge">{{item["action"]}}</td>
+<td>{{item["details"] or "—"}}</td>
+</tr>
+{% else %}
+<tr><td colspan="3">No activity recorded yet.</td></tr>
+{% endfor %}
+</table>
+</div>
+</div>
+</body>
+</html>

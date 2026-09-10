@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add Client | Webom AI</title>
+<style>
+body{font-family:Arial;background:#f5f8fc;margin:0;padding:35px;color:#17233d}
+.box{max-width:650px;margin:auto;background:white;padding:30px;border-radius:16px;box-shadow:0 5px 25px #0001}
+h1{margin-top:0}label{display:block;font-weight:bold;margin:15px 0 7px}
+input{width:100%;padding:12px;border:1px solid #ccd3dd;border-radius:8px;box-sizing:border-box}
+button{margin-top:22px;padding:13px 22px;border:0;border-radius:8px;background:#09b6ed;color:#fff;font-weight:bold}
+a{margin-left:15px;color:#0879d1}.flash{color:#c62828;margin-bottom:12px}
+small{color:#667085}
+</style></head>
+<body><div class="box">
+<h1>Add New Client</h1>
+{% with messages = get_flashed_messages() %}
+{% for message in messages %}<div class="flash">{{message}}</div>{% endfor %}
+{% endwith %}
+<form method="POST">
+<label>Client ID</label>
+<input name="client_code" value="{{ suggested_client_code }}" placeholder="WEB-0001" autocomplete="off" pattern="WEB-[0-9]{4,}" required>
+<small id="next-client-id-hint">This ID is generated automatically. You can change it before creating the client. Example: WEB-0007 → WEB-0008.</small>
+<label>Company Name</label><input name="company_name" required>
+<small>The next client will automatically use the next available ID.</small>
+<label>Google Review Link</label><input name="google_review_url" required>
+<label>Logo URL (optional)</label><input name="logo_url">
+<label>Client Mobile Number</label>
+<input type="tel" name="client_phone" placeholder="+91 9876543210">
+<small>Used for client communication and WhatsApp setup messages.</small>
+<label>Client Work Email</label><input type="email" name="client_email" required>
+<label>Client Password</label><input type="password" name="client_password" minlength="6" required>
+<label>Plan Validity — Days</label>
+<input type="number" name="plan_days" value="30" min="1" required>
+<small>Example: 30 = active for 30 days.</small><br>
+<button type="submit">Create Client</button><a href="/admin">Cancel</a>
+</form></div></body></html>

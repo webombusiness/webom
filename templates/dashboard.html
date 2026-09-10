@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Dashboard | Webom AI</title>
+<style>
+body{font-family:Arial;background:#f5f8fc;margin:0;padding:30px;color:#17233d}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px}
+a{color:#0879d1;text-decoration:none}.btn{background:#09b6ed;color:white;padding:10px 14px;border-radius:8px}
+table{width:100%;border-collapse:collapse;background:white;border-radius:12px;overflow:hidden}
+th,td{padding:14px;text-align:left;border-bottom:1px solid #eee;vertical-align:top}
+th{background:#17233d;color:white}.active{color:#16803c;font-weight:bold}.inactive{color:#d92d20;font-weight:bold}
+input{padding:8px;width:75px;border:1px solid #ccd3dd;border-radius:6px}
+button{padding:8px 10px;border:0;border-radius:6px;cursor:pointer;background:#09b6ed;color:white}
+.danger{background:#ef476f}.flash{color:#16803c;margin-bottom:15px}
+form{display:inline-block;margin:2px 3px 2px 0}
+.small{font-size:12px;color:#667085}
+</style>
+<style>
+.analytics-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:20px 0}
+.analytics-card{background:#fff;border:1px solid #e3e8ef;border-radius:14px;padding:18px}
+.analytics-title{font-size:14px;color:#667085}.analytics-value{font-size:28px;font-weight:700;margin-top:7px}
+.analytics-warning{color:#b45309}
+.client-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:18px 0}
+.client-tools input,.client-tools select{padding:11px 13px;border:1px solid #ccd5e2;border-radius:9px;font-size:15px;background:#fff}
+.client-tools input{min-width:320px;flex:1}
+.expiring-client{box-shadow:inset 5px 0 #f59e0b}
+@media(max-width:1100px){.analytics-grid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:650px){.analytics-grid{grid-template-columns:repeat(2,1fr)}.client-tools input{min-width:220px}}
+</style>
+</head>
+<body>
+<div class="top">
+    <h1>Admin Dashboard</h1>
+    <div>
+        <a class="btn" href="/admin/add-client">+ Add Client</a>
+        <a href="/logout">Logout</a>
+    </div>
+</div>
+
+{% with messages = get_flashed_messages() %}
+{% for message in messages %}<div class="flash">{{message}}</div>{% endfor %}
+{% if credential_client is defined and credential_client and temporary_password is defined and temporary_password %}
+<div id="credentialPanel" style="background:#fff;border:2px solid #09b6ed;border-radius:12px;padding:18px;margin:0 0 18px;">
+    <strong>Client Setup Details</strong>
+    <p style="margin:8px 0;">
+        <b>Client ID:</b> {{credential_client["client_code"]}}<br>
+        <b>Company:</b> {{credential_client["company_name"]}}<br>
+        <b>Login:</b> {{credential_client["client_email"]}}<br>
+        <b>Temporary Password:</b> <span id="tempPassword">{{temporary_password}}</span><br>
+        <b>Login URL:</b> {{request.url_root}}client-login
+    </p>
+    <button type="button" onclick="copyCredentials()">Copy Setup Details</button>
+    {% if credential_client["client_phone"] %}
+    <button type="button" onclick="openClientWhatsApp()">Open WhatsApp</button>
+    {% endif %}
+    <div id="copyStatus" class="small" style="margin-top:8px;"></div>
+</div>
+<script>
+function setupMessage() {
+    return `Hello {{credential_client["company_name"]}},
+
+Your Webom AI account has been created.
+
+Client ID: {{credential_client["client_code"]}}
+Login: {{credential_client["client_email"]}}
+Temporary Password: {{temporary_password}}
+Login URL: {{request.url_root}}client-login
+
+Please log in and change your password after the first login.`;
+}
+
+function copyCredentials() {
+    navigator.clipboard.writeText(setupMessage()).then(() => {
+        document.getElementById("copyStatus").textContent = "Setup details copied.";
+    });
+}
+
+function openClientWhatsApp() {
+    let number = "{{credential_client['client_phone']}}".replace(/[^0-9]/g, "");
+    if (number.startsWith("0")) number = "91" + number.substring(1);
+    const url = "https://wa.me/" + number + "?text=" + encodeURIComponent(setupMessage());
+    window.open(url, "_blank");
+}
+</script>
+{% endif %}
+{% endwith %}
+
+<div class="analytics-grid">
+<div class="analytics-card"><div class="analytics-title">Total Clients</div><div class="analytics-value">{{total_clients}}</div></div>
+<div class="analytics-card"><div class="analytics-title">Active Clients</div><div class="analytics-value">{{active_clients}}</div></div>
+<div class="analytics-card"><div class="analytics-title">Pending Payments</div><div class="analytics-value">{{pending_payments}}</div></div>
+<div class="analytics-card"><div class="analytics-title">Expired Clients</div><div class="analytics-value">{{expired_clients}}</div></div>
+<div class="analytics-card"><div class="analytics-title">Recorded Revenue</div><div class="analytics-value">₹{{total_revenue}}</div></div>
+</div>
+<div class="client-tools">
+<input id="clientSearch" type="search" placeholder="Search Client ID, company, email or mobile">
+<select id="clientFilter">
+<option value="all">All Clients</option>
+<option value="active">Active</option>
+<option value="pending">Pending Payment</option>
+<option value="expired">Expired</option>
+<option value="expiring">Expiring ≤ 7 Days</option>
+</select>
+<span style="color:#667085;">Expiring soon: <strong>{{expiring_soon}}</strong></span>
+</div>
+
+<table>
+<tr>
+    <th>Client ID</th>
+    <th>Company</th>
+    <th>Client Login</th>
+    <th>Mobile</th>
+    <th>Payment</th>
+    <th>Status</th>
+    <th>Validity</th>
+    <th>Actions</th>
+</tr>
+
+{% for client in clients %}
+<tr class="client-row"
+data-search="{{(client['client_code'] ~ ' ' ~ client['company_name'] ~ ' ' ~ (client['client_email'] or '') ~ ' ' ~ (client['client_phone'] or ''))|lower}}"
+data-payment="{{'paid' if client['payment_status'] == 'Paid' else 'pending'}}">
+<td><strong>{{client["client_code"]}}</strong></td>
+<td>
+<a href="{{url_for('download_qr', client_id=client['id'])}}" style="text-decoration:none;">
+        <button type="button">Download QR</button>
+    </a>
+    <strong>{{client["company_name"]}}</strong>
+</td>
+
+<td>{{client["client_email"] or "Not set"}}</td>
+
+<td>{{client["client_phone"] or "Not set"}}</td>
+
+<td>
+    <strong class="{{'active' if client['payment_status'] == 'Paid' else 'inactive'}}">
+        {{client["payment_status"] or "Pending"}}
+    </strong>
+    {% if client["last_payment_amount"] %}
+    <div class="small">₹{{client["last_payment_amount"]}}{% if client["last_payment_date"] %} · {{client["last_payment_date"][:10]}}{% endif %}</div>
+    {% endif %}
+    <form method="POST" action="{{url_for('confirm_payment', client_id=client['id'])}}" style="display:flex;gap:6px;margin-top:7px;">
+        <input type="number" name="payment_amount" min="1" placeholder="Amount" required style="width:90px;">
+        <button type="submit">Mark Paid</button>
+    </form>
+</td>
+
+<td class="{{'active' if client_status(client)=='Active' else 'inactive'}}">
+    {{client_status(client)}}<br>
+    <strong>{{days_left(client)}} days left</strong>
+</td>
+
+<td>
+    <strong>Current: {{days_left(client)}} days</strong><br>
+    <span class="small">Expiry: {{client["valid_until"] or "Not set"}}</span>
+</td>
+
+<td>
+    <!-- Exact remaining days set karne ke liye -->
+    <form method="POST" action="{{url_for('set_days', client_id=client['id'])}}">
+        <input
+            type="number"
+            name="remaining_days"
+            value="{{days_left(client)}}"
+            min="0"
+            title="Remaining days"
+            required
+        >
+        <button type="submit">Set Days</button>
+    </form>
+
+    <!-- Extra days add karne ke liye -->
+    <form method="POST" action="{{url_for('extend_client', client_id=client['id'])}}">
+        <input type="number" name="extra_days" value="30" min="1" required>
+        <button type="submit">+ Days</button>
+    </form><a href="{{url_for('client_history', client_id=client['id'])}}" style="text-decoration:none;">
+        <button type="button">History</button>
+    </a>
+    <a href="{{url_for('onboard_client', client_id=client['id'])}}" style="text-decoration:none;">
+        <button type="button">Onboard</button>
+    </a>
+    <a href="{{url_for('edit_client', client_id=client['id'])}}" style="text-decoration:none;">
+        <button type="button">Edit</button>
+    </a>
+    <form method="POST" action="{{url_for('reset_client_password', client_id=client['id'])}}" style="display:flex;gap:6px;align-items:center;" onsubmit="return confirm('Change this client password?')">
+        <input type="text" name="new_password" minlength="6" placeholder="New password" required style="width:130px;">
+        <button type="submit">Set Password</button>
+    </form>
+<form method="POST" action="{{url_for('toggle_client', client_id=client['id'])}}">
+        <button type="submit">{{"Deactivate" if client["is_active"] else "Activate"}}</button>
+    </form>
+
+    <form method="POST" action="{{url_for('delete_client', client_id=client['id'])}}">
+        <button class="danger" type="submit" onclick="return confirm('Delete this client?')">Delete</button>
+    </form>
+</td>
+</tr>
+{% else %}
+<tr><td colspan="8">No clients added yet.</td></tr>
+{% endfor %}
+</table>
+
+<script>
+setTimeout(() => location.reload(), 60000);
+</script>
+<script>
+function filterClients(){
+  const q=(document.getElementById("clientSearch").value||"").toLowerCase().trim();
+  const filter=document.getElementById("clientFilter").value;
+  document.querySelectorAll(".client-row").forEach(row=>{
+    const text=(row.dataset.search||"").toLowerCase();
+    const body=(row.innerText||"").toLowerCase();
+    const payment=row.dataset.payment||"pending";
+    const isInactive=body.includes("inactive");
+    const isActive=body.includes("active") && !isInactive;
+    const m=body.match(/(\d+)\s*days?\s*left/i);
+    const days=m ? parseInt(m[1],10) : 999999;
+    let ok=true;
+    if(filter==="active") ok=isActive;
+    if(filter==="pending") ok=payment==="pending";
+    if(filter==="expired") ok=isInactive;
+    if(filter==="expiring") ok=isActive && days<=7;
+    row.style.display=(text.includes(q) && ok) ? "" : "none";
+    row.classList.toggle("expiring-client",isActive && days<=7);
+  });
+}
+document.getElementById("clientSearch")?.addEventListener("input",filterClients);
+document.getElementById("clientFilter")?.addEventListener("change",filterClients);
+filterClients();
+</script>
+</body>
+</html>

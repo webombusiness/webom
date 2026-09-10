@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edit Client</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;color:#17233f}
+.wrap{max-width:760px;margin:40px auto;padding:0 18px}
+.card{background:#fff;border-radius:18px;padding:30px;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+h1{margin-top:0}
+label{display:block;font-weight:600;margin:16px 0 7px}
+input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccd5e2;border-radius:9px;font-size:16px}
+small{display:block;color:#58708f;margin-top:6px}
+.actions{display:flex;gap:10px;margin-top:24px}
+button,.back{border:0;border-radius:9px;padding:12px 18px;font-weight:600;cursor:pointer;text-decoration:none}
+button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
+.notice{padding:12px;background:#eef7ff;border-radius:9px;margin-bottom:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card">
+<h1>Edit Client</h1>
+<div class="notice">Only the administrator can edit client details. Client ID and business information control this client's review page and QR code.</div>
+<form method="POST">
+<label>Client ID</label>
+<input name="client_code" value="{{client['client_code']}}" pattern="WEB-[0-9]{4,}" required>
+<small>Must be unique. Changing it also updates the client's public review URL and QR destination.</small>
+
+<label>Business Name</label>
+<input name="company_name" value="{{client['company_name']}}" required>
+
+<label>Google Review Link</label>
+<input name="google_review_url" value="{{client['google_review_url']}}" required>
+
+<label>Client Mobile Number</label>
+<input type="tel" name="client_phone" value="{{client['client_phone'] or ''}}" placeholder="+91 9876543210">
+
+<label>Client Work Email</label>
+<input type="email" name="client_email" value="{{client['client_email'] or ''}}">
+
+<label>Logo URL (optional)</label>
+<input name="logo_url" value="{{client['logo_url'] or ''}}">
+
+<div class="actions">
+<button type="submit">Save Changes</button>
+<a class="back" href="/admin">Cancel</a>
+</div>
+</form>
+</div>
+</div>
+</body>
+</html>
