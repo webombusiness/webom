@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebOM AI Demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f1f4ff;color:#151a2d;padding:20px}.container{max-width:800px;margin:auto;background:#fff;border-radius:28px;padding:45px;box-shadow:0 10px 30px rgba(0,0,0,.04)}.badge{text-align:center;color:#5275ed;font-weight:700}.subtitle{text-align:center;color:#777;font-size:19px;margin-bottom:45px}h1{text-align:center;font-size:36px}.question{margin-bottom:34px}.question h2{font-size:22px}.options{display:flex;flex-wrap:wrap;gap:12px}.option{border:1px solid #dce2f2;background:#f8f9ff;color:#34405c;padding:14px 22px;border-radius:30px;font-size:17px;cursor:pointer}.option.selected{background:#5275ed;color:#fff}.generate,.google-btn{width:100%;background:#5275ed;color:#fff;padding:18px;border:0;border-radius:16px;font-size:20px;font-weight:700;cursor:pointer}.result-section{display:none;margin-top:40px}.review-card{background:#f8f9ff;border:1px solid #e0e5f2;border-radius:18px;padding:22px;margin-top:16px;font-size:18px;line-height:1.6}.copy-btn{background:#5275ed;color:#fff;border:0;padding:10px 18px;border-radius:10px;margin-top:12px;cursor:pointer}.google-btn{display:block;text-align:center;text-decoration:none;margin-top:28px}@media(max-width:600px){.container{padding:28px 20px}h1{font-size:30px}.question h2{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="badge">WebOM AI Demo</div>
+<h1>Tell us about your visit</h1>
+<p class="subtitle">Tap a few answers and we'll write review suggestions you can copy.</p>
+
+<div class="question"><h2>How was the professionalism of our staff?</h2><div class="options">
+<button class="option" data-q="staff">Excellent</button><button class="option" data-q="staff">Good</button><button class="option" data-q="staff">Average</button><button class="option" data-q="staff">Poor</button>
+</div></div>
+
+<div class="question"><h2>Was your experience handled with care?</h2><div class="options">
+<button class="option" data-q="care">Very carefully</button><button class="option" data-q="care">Somewhat carefully</button><button class="option" data-q="care">Careless</button><button class="option" data-q="care">Not sure</button>
+</div></div>
+
+<div class="question"><h2>How satisfied were you with the overall experience?</h2><div class="options">
+<button class="option" data-q="timeliness">Very satisfied</button><button class="option" data-q="timeliness">Satisfied</button><button class="option" data-q="timeliness">Neutral</button><button class="option" data-q="timeliness">Dissatisfied</button>
+</div></div>
+
+<button class="generate" id="generate">Generate review</button>
+<div class="result-section" id="results"><h2>Choose your review</h2><div id="cards"></div><a class="google-btn" href="https://www.google.com/" target="_blank" rel="noopener">Continue to Google Review</a></div>
+</div>
+
+<script>
+const a={};
+document.querySelectorAll(".option").forEach(b=>b.onclick=()=>{
+ const q=b.dataset.q;
+ document.querySelectorAll('.option[data-q="'+q+'"]').forEach(x=>x.classList.remove("selected"));
+ b.classList.add("selected"); a[q]=b.textContent.trim();
+});
+document.getElementById("generate").onclick=async function(){
+ if(!Object.keys(a).length){alert("Please select at least one option.");return;}
+ const btn=this;btn.textContent="Generating...";btn.disabled=true;
+ try{
+  const r=await fetch("/generate-review",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({company_name:"WebOM AI Demo",service:a.care||"Not specified",staff:a.staff||"Not specified",recommend:a.timeliness||"Not specified"})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"Something went wrong");
+  const reviews=Array.isArray(data.reviews)?data.reviews:[data.reviews],c=document.getElementById("cards");c.innerHTML="";
+  reviews.forEach((text,i)=>{const card=document.createElement("div");card.className="review-card";card.innerHTML="<h3>Review "+(i+1)+"</h3>";
+   const p=document.createElement("div");p.textContent=text;const copy=document.createElement("button");copy.className="copy-btn";copy.textContent="Copy";
+   copy.onclick=async()=>{await navigator.clipboard.writeText(text);copy.textContent="Copied ✓";setTimeout(()=>copy.textContent="Copy",1500)};
+   card.append(p,copy);c.appendChild(card);
+  });
+  document.getElementById("results").style.display="block";btn.textContent="Regenerate";btn.disabled=false;
+ }catch(e){alert(e.message||"Something went wrong. Please try again.");btn.textContent="Generate review";btn.disabled=false;}
+};
+</script>
+</body>
+</html>
