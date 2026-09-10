@@ -824,6 +824,11 @@ def delete_client(client_id):
     return redirect(url_for("dashboard"))
 
 
+@app.route("/r/avc")
+def demo_review_page():
+    return render_template("demo-review.html")
+
+
 @app.route("/r/<company_slug>")
 def client_page(company_slug):
     connection = get_db()
