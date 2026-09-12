@@ -8,6 +8,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import qrcode
 from dotenv import load_dotenv
@@ -67,6 +69,14 @@ def make_company_slug(company_name, client_code):
 
 def now_utc():
     return datetime.now(timezone.utc)
+
+
+# WebOM reporting day/month follows India Standard Time (IST).
+REPORTING_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_ist():
+    return datetime.now(REPORTING_TZ)
 
 
 def parse_date(value):
@@ -129,8 +139,668 @@ def days_left(client):
     return int((seconds_left + 86399) // 86400)
 
 
+
+# =========================
+# AI API ROTATION + FALLBACK
+# =========================
+
+# Add another provider here later if you want to expand the pool.
+# Only providers with a key present in .env are activated.
+API_POOL_CONFIG = [
+    {
+        "name": "Groq #1",
+        "provider": "groq",
+        "api_key_env": "GROQ_API_KEY",
+        "model_env": "GROQ_MODEL",
+        "default_model": "openai/gpt-oss-20b",
+    },
+    {
+        "name": "Gemini #1",
+        "provider": "gemini",
+        "api_key_env": "GEMINI_API_KEY",
+        "model_env": "GEMINI_MODEL",
+        "default_model": "gemini-3.6-flash",
+    },
+    {
+        "name": "Cerebras #1",
+        "provider": "cerebras",
+        "api_key_env": "CEREBRAS_API_KEY",
+        "model_env": "CEREBRAS_MODEL",
+        "default_model": "gpt-oss-120b",
+    },
+]
+
+
+def create_api_tables(connection):
+    """
+    Create/migrate the API tables without deleting existing client data.
+
+    Older WebOM versions used:
+      - api_key_env
+      - no model_env/default_model
+      - sometimes no assigned_order
+
+    Newer code must be able to start safely with those existing databases.
+    """
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS api_pools (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            provider TEXT NOT NULL,
+            api_key_env TEXT,
+            model_env TEXT,
+            default_model TEXT,
+            priority INTEGER DEFAULT 100,
+            is_active INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Migrate an API table created by an earlier version.
+    columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(api_pools)"
+        ).fetchall()
+    }
+
+    if "api_key_env" not in columns:
+        connection.execute(
+            "ALTER TABLE api_pools ADD COLUMN api_key_env TEXT"
+        )
+
+    if "model_env" not in columns:
+        connection.execute(
+            "ALTER TABLE api_pools ADD COLUMN model_env TEXT"
+        )
+
+    if "default_model" not in columns:
+        connection.execute(
+            "ALTER TABLE api_pools ADD COLUMN default_model TEXT"
+        )
+
+    if "priority" not in columns:
+        connection.execute(
+            "ALTER TABLE api_pools ADD COLUMN priority INTEGER DEFAULT 100"
+        )
+
+    if "is_active" not in columns:
+        connection.execute(
+            "ALTER TABLE api_pools ADD COLUMN is_active INTEGER DEFAULT 1"
+        )
+
+    # A broken intermediate version used env_key. If that column exists,
+    # copy it into the stable api_key_env column and keep working.
+    columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(api_pools)"
+        ).fetchall()
+    }
+
+    if "env_key" in columns:
+        connection.execute("""
+            UPDATE api_pools
+            SET api_key_env = env_key
+            WHERE (api_key_env IS NULL OR api_key_env = '')
+              AND env_key IS NOT NULL
+              AND env_key != ''
+        """)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS client_api_assignments (
+            client_id INTEGER PRIMARY KEY,
+            primary_pool_id INTEGER NOT NULL,
+            backup_pool_id INTEGER,
+            assigned_order INTEGER DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
+            FOREIGN KEY (primary_pool_id) REFERENCES api_pools(id),
+            FOREIGN KEY (backup_pool_id) REFERENCES api_pools(id)
+        )
+    """)
+
+    assignment_columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(client_api_assignments)"
+        ).fetchall()
+    }
+
+    if "assigned_order" not in assignment_columns:
+        connection.execute(
+            "ALTER TABLE client_api_assignments "
+            "ADD COLUMN assigned_order INTEGER DEFAULT 0"
+        )
+
+    # API usage log: one row for every API request attempt. This is intentionally
+    # separate from client_activity so usage can be aggregated efficiently by
+    # API pool and client without storing tokens or prompt/response content.
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS api_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pool_id INTEGER NOT NULL,
+            client_id INTEGER,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (pool_id) REFERENCES api_pools(id)
+        )
+    """)
+
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_api_usage_created_at ON api_usage(created_at)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_api_usage_pool_created ON api_usage(pool_id, created_at)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_api_usage_client_created ON api_usage(client_id, created_at)"
+    )
+
+    connection.commit()
+
+def sync_api_pools():
+    connection = get_db()
+    create_api_tables(connection)
+
+    for item in API_POOL_CONFIG:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO api_pools
+            (name, provider, api_key_env, model_env, default_model, is_active)
+            VALUES (?, ?, ?, ?, ?, 1)
+            """,
+            (
+                item["name"],
+                item["provider"],
+                item["api_key_env"],
+                item["model_env"],
+                item["default_model"],
+            ),
+        )
+
+        connection.execute(
+            """
+            UPDATE api_pools
+            SET provider = ?, api_key_env = ?, model_env = ?,
+                default_model = ?, is_active = ?
+            WHERE name = ?
+            """,
+            (
+                item["provider"],
+                item["api_key_env"],
+                item["model_env"],
+                item["default_model"],
+                1 if os.getenv(item["api_key_env"]) else 0,
+                item["name"],
+            ),
+        )
+
+    # Keep legacy/unconfigured API rows in the database for compatibility,
+    # but do not use them for NEW round-robin assignments. Existing client
+    # assignments remain untouched and can still resolve their assigned row.
+    configured_names = {item["name"] for item in API_POOL_CONFIG}
+    placeholders = ",".join("?" for _ in configured_names)
+    if placeholders:
+        connection.execute(
+            f"UPDATE api_pools SET is_active = 0 WHERE name NOT IN ({placeholders})",
+            tuple(configured_names),
+        )
+
+    connection.commit()
+
+    # Normalize legacy API-pool assignments to the current canonical pool
+    # names without deleting or resetting database data. Older WebOM versions
+    # used names such as "API A - Groq" / "API B - Gemini". Some of those old
+    # rows have incomplete model/key metadata, so matching by env_key alone is
+    # not reliable. The provider is the authoritative identity here: a legacy
+    # Gemini pool maps to the current Gemini #1 pool, and likewise for Groq and
+    # Cerebras. Existing client assignments are moved to the canonical pool.
+    canonical_by_provider = {
+        item["provider"].strip().lower(): item["name"]
+        for item in API_POOL_CONFIG
+        if isinstance(item.get("provider"), str) and item["provider"].strip()
+    }
+
+    legacy_pools = connection.execute(
+        """
+        SELECT id, name, provider
+        FROM api_pools
+        WHERE name NOT IN ({})
+        """.format(",".join("?" for _ in configured_names)),
+        tuple(configured_names),
+    ).fetchall()
+
+    canonical_rows = {
+        row["name"]: row
+        for row in connection.execute(
+            "SELECT id, name FROM api_pools WHERE name IN ({})".format(
+                ",".join("?" for _ in configured_names)
+            ),
+            tuple(configured_names),
+        ).fetchall()
+    }
+
+    for legacy in legacy_pools:
+        provider = legacy["provider"]
+        provider_key = provider.strip().lower() if isinstance(provider, str) else ""
+        canonical_name = canonical_by_provider.get(provider_key)
+        canonical = canonical_rows.get(canonical_name)
+
+        if not canonical or canonical["id"] == legacy["id"]:
+            continue
+
+        # Move every assignment that still references the legacy pool.
+        connection.execute(
+            """
+            UPDATE client_api_assignments
+            SET primary_pool_id = ?
+            WHERE primary_pool_id = ?
+            """,
+            (canonical["id"], legacy["id"]),
+        )
+        connection.execute(
+            """
+            UPDATE client_api_assignments
+            SET backup_pool_id = ?
+            WHERE backup_pool_id = ?
+            """,
+            (canonical["id"], legacy["id"]),
+        )
+
+    connection.commit()
+    connection.close()
+
+
+def get_active_api_pools():
+    connection = get_db()
+    pools = connection.execute(
+        """
+        SELECT *
+        FROM api_pools
+        WHERE is_active = 1
+        ORDER BY id ASC
+        """
+    ).fetchall()
+    connection.close()
+    return pools
+
+
+def get_client_api_assignment(client_id):
+    connection = get_db()
+    assignment = connection.execute(
+        """
+        SELECT
+            a.client_id,
+            a.primary_pool_id,
+            a.backup_pool_id,
+            p1.name AS primary_name,
+            p1.provider AS primary_provider,
+            p2.name AS backup_name,
+            p2.provider AS backup_provider
+        FROM client_api_assignments a
+        JOIN api_pools p1 ON p1.id = a.primary_pool_id
+        LEFT JOIN api_pools p2 ON p2.id = a.backup_pool_id
+        WHERE a.client_id = ?
+        """,
+        (client_id,),
+    ).fetchone()
+    connection.close()
+    return assignment
+
+
+def assign_api_to_client(client_id):
+    """
+    Assign only once. Existing assignments never move.
+
+    With 2 active APIs:
+      Client 1 -> API 1, backup API 2
+      Client 2 -> API 2, backup API 1
+      Client 3 -> API 1, backup API 2
+      ...
+    """
+    existing = get_client_api_assignment(client_id)
+    if existing:
+        return existing
+
+    pools = get_active_api_pools()
+    if not pools:
+        return None
+
+    connection = get_db()
+
+    assigned_count = connection.execute(
+        "SELECT COUNT(*) AS total FROM client_api_assignments"
+    ).fetchone()["total"]
+
+    primary_index = assigned_count % len(pools)
+    primary = pools[primary_index]
+
+    backup = None
+    if len(pools) > 1:
+        backup = pools[(primary_index + 1) % len(pools)]
+
+    connection.execute(
+        """
+        INSERT INTO client_api_assignments
+        (client_id, primary_pool_id, backup_pool_id, assigned_order)
+        VALUES (?, ?, ?, ?)
+        """,
+        (
+            client_id,
+            primary["id"],
+            backup["id"] if backup else None,
+            assigned_count + 1,
+        ),
+    )
+    connection.commit()
+    connection.close()
+
+    return get_client_api_assignment(client_id)
+
+
+def ensure_all_client_assignments():
+    """
+    Give missing assignments to clients in database order.
+    This also makes old clients work after the feature is first enabled.
+    """
+    connection = get_db()
+    client_ids = [
+        row["id"]
+        for row in connection.execute(
+            "SELECT id FROM clients ORDER BY id ASC"
+        ).fetchall()
+    ]
+    connection.close()
+
+    for client_id in client_ids:
+        assign_api_to_client(client_id)
+
+
+def get_all_client_api_assignments():
+    connection = get_db()
+    rows = connection.execute(
+        """
+        SELECT
+            c.id,
+            a.primary_pool_id,
+            a.backup_pool_id,
+            p1.name AS primary_name,
+            p1.provider AS primary_provider,
+            p2.name AS backup_name,
+            p2.provider AS backup_provider
+        FROM clients c
+        LEFT JOIN client_api_assignments a
+            ON a.client_id = c.id
+        LEFT JOIN api_pools p1
+            ON p1.id = a.primary_pool_id
+        LEFT JOIN api_pools p2
+            ON p2.id = a.backup_pool_id
+        """
+    ).fetchall()
+    connection.close()
+    return {row["id"]: row for row in rows}
+
+
+def record_api_request(pool_id, client_id):
+    """Record one actual API request attempt for usage/quota reporting."""
+    connection = get_db()
+    connection.execute(
+        "INSERT INTO api_usage (pool_id, client_id, created_at) VALUES (?, ?, ?)",
+        (pool_id, client_id, now_ist().isoformat()),
+    )
+    connection.commit()
+    connection.close()
+
+
+def get_api_usage_report():
+    """Return API-pool and client usage for the current IST day/month."""
+    current = now_ist()
+    today = current.strftime("%Y-%m-%d")
+    month = current.strftime("%Y-%m")
+
+    connection = get_db()
+
+    api_usage = connection.execute(
+        """
+        SELECT
+            p.id AS pool_id,
+            p.name,
+            p.provider,
+            COALESCE(SUM(CASE WHEN substr(u.created_at, 1, 10) = ? THEN 1 ELSE 0 END), 0) AS today_count,
+            COALESCE(SUM(CASE WHEN substr(u.created_at, 1, 7) = ? THEN 1 ELSE 0 END), 0) AS month_count
+        FROM api_pools p
+        LEFT JOIN api_usage u ON u.pool_id = p.id
+        WHERE p.is_active = 1
+        GROUP BY p.id, p.name, p.provider
+        ORDER BY today_count DESC, month_count DESC, p.id ASC
+        """,
+        (today, month),
+    ).fetchall()
+
+    client_usage = connection.execute(
+        """
+        SELECT
+            c.id AS client_id,
+            c.client_code,
+            c.company_name,
+            COALESCE(SUM(CASE WHEN substr(u.created_at, 1, 10) = ? THEN 1 ELSE 0 END), 0) AS today_count,
+            COALESCE(SUM(CASE WHEN substr(u.created_at, 1, 7) = ? THEN 1 ELSE 0 END), 0) AS month_count
+        FROM clients c
+        LEFT JOIN api_usage u ON u.client_id = c.id
+        GROUP BY c.id, c.client_code, c.company_name
+        HAVING today_count > 0 OR month_count > 0
+        ORDER BY today_count DESC, month_count DESC, c.id ASC
+        """,
+        (today, month),
+    ).fetchall()
+
+    total_today = connection.execute(
+        "SELECT COUNT(*) AS total FROM api_usage WHERE substr(created_at, 1, 10) = ?",
+        (today,),
+    ).fetchone()["total"]
+    total_month = connection.execute(
+        "SELECT COUNT(*) AS total FROM api_usage WHERE substr(created_at, 1, 7) = ?",
+        (month,),
+    ).fetchone()["total"]
+
+    connection.close()
+
+    return {
+        "api_usage": api_usage,
+        "client_usage": client_usage,
+        "today": today,
+        "month": month,
+        "total_today": total_today,
+        "total_month": total_month,
+    }
+
+
+def get_pool_api_key(pool):
+    env_name = pool["api_key_env"]
+    if not isinstance(env_name, str) or not env_name.strip():
+        raise RuntimeError("AI API key environment variable is not configured.")
+
+    api_key = os.getenv(env_name.strip())
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise RuntimeError(f"AI API key is missing for {pool['name']}.")
+
+    return api_key.strip()
+
+
+def get_pool_model(pool):
+    # Never pass None to os.getenv(). Older API-pool rows may have no
+    # model_env value. In that case, always use the configured default.
+    env_name = pool["model_env"]
+    if isinstance(env_name, str) and env_name.strip():
+        configured_model = os.getenv(env_name.strip())
+        if isinstance(configured_model, str) and configured_model.strip():
+            return configured_model.strip()
+
+    default_model = pool["default_model"]
+    if isinstance(default_model, str) and default_model.strip():
+        return default_model.strip()
+
+    raise RuntimeError(f"AI model is not configured for {pool['name']}.")
+
+
+def call_groq(pool, prompt):
+    from groq import Groq
+
+    api_key = get_pool_api_key(pool)
+    model = get_pool_model(pool)
+    client = Groq(api_key=api_key)
+
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "system",
+                "content": "You generate honest and natural review suggestions."
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.8,
+        max_tokens=500,
+    )
+
+    return response.choices[0].message.content.strip()
+
+
+def call_gemini(pool, prompt):
+    """
+    Generate Gemini content through Google's official REST generateContent
+    endpoint.
+
+    The direct google-genai SDK test works in this environment, but the
+    WebOM request was intermittently failing with:
+        TypeError: str expected, not NoneType
+
+    Using the documented REST endpoint here removes that SDK-layer failure
+    while keeping the same API key, model, prompt, and fallback behavior.
+    """
+    api_key = get_pool_api_key(pool)
+    model = get_pool_model(pool)
+
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise RuntimeError("Gemini prompt is empty or invalid.")
+
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent"
+    )
+
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": prompt}
+                ],
+            }
+        ]
+    }
+
+    request = Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(request, timeout=60) as response:
+            raw = response.read().decode("utf-8")
+    except HTTPError as error:
+        try:
+            error_body = error.read().decode("utf-8", errors="replace")
+        except Exception:
+            error_body = str(error)
+        raise RuntimeError(
+            f"Gemini API HTTP {error.code}: {error_body}"
+        ) from error
+    except URLError as error:
+        raise RuntimeError(
+            f"Gemini API connection failed: {error.reason}"
+        ) from error
+
+    try:
+        result = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Gemini returned invalid JSON from the API.") from error
+
+    candidates = result.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        error_info = result.get("error")
+        if error_info:
+            raise RuntimeError(f"Gemini API error: {error_info}")
+        raise RuntimeError("Gemini returned no candidates.")
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text_parts = [
+        part.get("text")
+        for part in parts
+        if isinstance(part, dict)
+        and isinstance(part.get("text"), str)
+        and part.get("text").strip()
+    ]
+
+    text = "\n".join(text_parts).strip()
+
+    if not text:
+        finish_reason = candidates[0].get("finishReason")
+        raise RuntimeError(
+            f"Gemini returned an empty response"
+            f"{f' (finishReason={finish_reason})' if finish_reason else ''}."
+        )
+
+    return text
+
+
+def call_cerebras(pool, prompt):
+    from cerebras.cloud.sdk import Cerebras
+
+    api_key = get_pool_api_key(pool)
+    model = get_pool_model(pool)
+    client = Cerebras(api_key=api_key)
+
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "system",
+                "content": "You generate honest and natural review suggestions."
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.8,
+        max_tokens=500,
+    )
+
+    return response.choices[0].message.content.strip()
+
+
+def call_ai_pool(pool, prompt):
+    provider = pool["provider"].lower()
+
+    if provider == "groq":
+        return call_groq(pool, prompt)
+
+    if provider == "gemini":
+        return call_gemini(pool, prompt)
+
+    if provider == "cerebras":
+        return call_cerebras(pool, prompt)
+
+    raise RuntimeError(f"Unsupported AI provider: {provider}")
+
+
 def init_db():
     connection = get_db()
+
+    create_api_tables(connection)
 
     connection.execute("""
         CREATE TABLE IF NOT EXISTS client_activity (
@@ -400,6 +1070,9 @@ def client_dashboard():
 @admin_required
 def dashboard():
     sync_expired_payments()
+    sync_api_pools()
+    ensure_all_client_assignments()
+
     connection = get_db()
     clients = connection.execute(
         "SELECT * FROM clients ORDER BY id DESC"
@@ -409,14 +1082,22 @@ def dashboard():
     total_clients = len(clients)
     active_clients = sum(1 for c in clients if client_status(c) == "Active")
     expired_clients = total_clients - active_clients
-    pending_payments = sum(1 for c in clients if (c["payment_status"] or "Pending") != "Paid")
-    total_revenue = sum((c["last_payment_amount"] or 0) for c in clients if (c["payment_status"] or "") == "Paid")
+    pending_payments = sum(
+        1 for c in clients
+        if (c["payment_status"] or "Pending") != "Paid"
+    )
+    total_revenue = sum(
+        (c["last_payment_amount"] or 0)
+        for c in clients
+        if (c["payment_status"] or "") == "Paid"
+    )
     expiring_soon = sum(
         1 for c in clients
         if client_status(c) == "Active"
-        and days_left(c) is not None
         and days_left(c) <= 7
     )
+
+    api_assignments = get_all_client_api_assignments()
 
     return render_template(
         "dashboard.html",
@@ -430,6 +1111,17 @@ def dashboard():
         pending_payments=pending_payments,
         total_revenue=total_revenue,
         expiring_soon=expiring_soon,
+        api_assignments=api_assignments,
+    )
+
+
+@app.route("/admin/api-usage")
+@admin_required
+def api_usage():
+    usage = get_api_usage_report()
+    return render_template(
+        "api-usage.html",
+        **usage,
     )
 
 
@@ -506,6 +1198,17 @@ def add_client():
                 ),
             )
             connection.commit()
+
+            new_client = connection.execute(
+                "SELECT id FROM clients WHERE client_code = ?",
+                (client_code,)
+            ).fetchone()
+
+            connection.close()
+
+            if new_client:
+                assign_api_to_client(new_client["id"])
+
             flash("Client created successfully.")
             return redirect(url_for("dashboard"))
         except sqlite3.IntegrityError:
@@ -892,6 +1595,7 @@ def download_qr(client_id):
 def generate_review():
     data = request.get_json(silent=True) or {}
 
+    client_id = data.get("client_id")
     company_name = data.get("company_name", "").strip()
     service = data.get("service", "").strip()
     staff = data.get("staff", "").strip()
@@ -903,15 +1607,53 @@ def generate_review():
     if not service and not staff and not recommend:
         return {"error": "Please select at least one option."}, 400
 
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        return {"error": "AI service is not configured."}, 500
-
     try:
-        from groq import Groq
-        client = Groq(api_key=api_key)
+        client_id = int(client_id)
+    except (TypeError, ValueError):
+        return {"error": "Invalid client information."}, 400
 
-        prompt = f"""
+    connection = get_db()
+    client = connection.execute(
+        "SELECT * FROM clients WHERE id = ?",
+        (client_id,)
+    ).fetchone()
+    connection.close()
+
+    if not client:
+        return {"error": "Client not found."}, 404
+
+    if client_status(client) != "Active":
+        return {"error": "This review service is currently inactive."}, 403
+
+    sync_api_pools()
+    assignment = assign_api_to_client(client_id)
+
+    if not assignment:
+        return {
+            "error": "No AI API is configured. Add an AI API key in .env."
+        }, 500
+
+    # Always try this client's primary first, then its assigned backup.
+    pool_ids = [assignment["primary_pool_id"]]
+
+    if assignment["backup_pool_id"]:
+        pool_ids.append(assignment["backup_pool_id"])
+
+    connection = get_db()
+    placeholders = ",".join("?" for _ in pool_ids)
+    pools = connection.execute(
+        f"""
+        SELECT *
+        FROM api_pools
+        WHERE id IN ({placeholders})
+        """,
+        pool_ids
+    ).fetchall()
+    connection.close()
+
+    pool_map = {pool["id"]: pool for pool in pools}
+
+    prompt = f"""
 You write genuine customer review suggestions in natural English.
 
 Company: {company_name}
@@ -933,43 +1675,51 @@ Rules:
 - Use only the information provided.
 """
 
-        response = client.chat.completions.create(
-            model="openai/gpt-oss-20b",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You generate honest and natural review suggestions."
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.8,
-            max_tokens=500,
-        )
+    for pool_id in pool_ids:
+        pool = pool_map.get(pool_id)
 
-        reviews = json.loads(response.choices[0].message.content.strip())
+        if not pool:
+            continue
 
-        if not isinstance(reviews, list) or len(reviews) != 3:
-            raise ValueError("AI did not return exactly 3 reviews.")
+        try:
+            # Count every provider request attempt, including a failed primary
+            # request that causes the assigned backup API to be tried.
+            record_api_request(pool_id, client_id)
+            content = call_ai_pool(pool, prompt)
+            reviews = json.loads(content)
 
-        reviews = [
-            review.strip()
-            for review in reviews
-            if isinstance(review, str) and review.strip()
-        ]
+            if not isinstance(reviews, list) or len(reviews) != 3:
+                raise ValueError("AI did not return exactly 3 reviews.")
 
-        if len(reviews) != 3:
-            raise ValueError("Invalid review format.")
+            reviews = [
+                review.strip()
+                for review in reviews
+                if isinstance(review, str) and review.strip()
+            ]
 
-        return {"reviews": reviews}
+            if len(reviews) != 3:
+                raise ValueError("Invalid review format.")
 
-    except Exception as error:
-        print("AI generation error:", error)
-        return {
-            "error": "Review suggestions could not be generated. Please try again."
-        }, 500
+            return {"reviews": reviews}
+
+        except Exception as error:
+            print(
+                f"AI API failed: {pool['name']} "
+                f"({pool['provider']}): {error}"
+            )
+            # Primary failed -> automatically try assigned backup.
+            continue
+
+    return {
+        "error": "Review suggestions could not be generated right now. Please try again."
+    }, 503
+
+
 
 
 init_db()
+sync_api_pools()
+ensure_all_client_assignments()
 
 if __name__ == "__main__":
     app.run(debug=False)

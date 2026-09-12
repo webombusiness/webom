@@ -35,6 +35,7 @@ form{display:inline-block;margin:2px 3px 2px 0}
     <h1>Admin Dashboard</h1>
     <div>
         <a class="btn" href="/admin/add-client">+ Add Client</a>
+        <a class="btn" href="{{url_for('api_usage')}}">API Usage</a>
         <a href="/logout">Logout</a>
     </div>
 </div>
@@ -114,6 +115,7 @@ function openClientWhatsApp() {
     <th>Mobile</th>
     <th>Payment</th>
     <th>Status</th>
+    <th>API Assignment</th>
     <th>Validity</th>
     <th>Actions</th>
 </tr>
@@ -150,6 +152,16 @@ data-payment="{{'paid' if client['payment_status'] == 'Paid' else 'pending'}}">
 <td class="{{'active' if client_status(client)=='Active' else 'inactive'}}">
     {{client_status(client)}}<br>
     <strong>{{days_left(client)}} days left</strong>
+</td>
+
+<td>
+    {% set assignment = api_assignments.get(client['id']) %}
+    {% if assignment %}
+        <strong>Primary:</strong> {{assignment['primary_name'] or 'Not assigned'}}<br>
+        <span class="small"><strong>Backup:</strong> {{assignment['backup_name'] or 'None'}}</span>
+    {% else %}
+        <span class="small">Not assigned</span>
+    {% endif %}
 </td>
 
 <td>
@@ -198,7 +210,7 @@ data-payment="{{'paid' if client['payment_status'] == 'Paid' else 'pending'}}">
 </td>
 </tr>
 {% else %}
-<tr><td colspan="8">No clients added yet.</td></tr>
+<tr><td colspan="9">No clients added yet.</td></tr>
 {% endfor %}
 </table>
 

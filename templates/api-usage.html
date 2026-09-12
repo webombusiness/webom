@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Usage | Webom AI</title>
+<style>
+body{font-family:Arial;background:#f5f8fc;margin:0;padding:30px;color:#17233d}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px;gap:15px;flex-wrap:wrap}
+a{color:#0879d1;text-decoration:none}.btn{background:#09b6ed;color:white;padding:10px 14px;border-radius:8px}
+.section{background:white;border:1px solid #e3e8ef;border-radius:14px;padding:20px;margin-bottom:22px;box-shadow:0 2px 8px rgba(23,35,61,.04)}
+.section-head{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:14px}
+h2{margin:0;font-size:21px}.muted{color:#667085;font-size:13px}
+.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.controls label{font-size:14px;color:#667085}.controls select{padding:9px 11px;border:1px solid #ccd5e2;border-radius:8px;background:white;font-size:14px}
+.summary{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:22px}.summary-card{background:white;border:1px solid #e3e8ef;border-radius:14px;padding:18px}.summary-title{font-size:13px;color:#667085}.summary-value{font-size:30px;font-weight:700;margin-top:6px}
+table{width:100%;border-collapse:collapse}.table-wrap{overflow-x:auto}th,td{padding:13px 14px;text-align:left;border-bottom:1px solid #eee;vertical-align:middle}th{background:#17233d;color:white}tbody tr:last-child td{border-bottom:0}.count{font-weight:700}.rank{width:55px;color:#667085;font-weight:700}.empty{text-align:center;color:#667085;padding:24px}
+@media(max-width:650px){body{padding:15px}.summary{grid-template-columns:1fr}.section{padding:15px}th,td{padding:11px 10px}}
+</style>
+</head>
+<body>
+<div class="top">
+    <h1>API Usage</h1>
+    <div>
+        <a class="btn" href="{{url_for('dashboard')}}">← Admin Dashboard</a>
+        <a href="{{url_for('logout')}}" style="margin-left:12px;">Logout</a>
+    </div>
+</div>
+
+<div class="summary">
+    <div class="summary-card">
+        <div class="summary-title">Total API Requests Today</div>
+        <div class="summary-value">{{total_today}}</div>
+    </div>
+    <div class="summary-card">
+        <div class="summary-title">Total API Requests This Month</div>
+        <div class="summary-value">{{total_month}}</div>
+    </div>
+</div>
+
+<section class="section">
+    <div class="section-head">
+        <div>
+            <h2>API Company Usage</h2>
+            <div class="muted">{{today}} · Current month: {{month}}</div>
+        </div>
+        <div class="controls">
+            <label for="apiSort">Show highest first:</label>
+            <select id="apiSort" data-table="apiUsageTable">
+                <option value="today">Today</option>
+                <option value="month">This Month</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-wrap">
+    <table id="apiUsageTable">
+        <thead><tr><th>#</th><th>API</th><th>Today</th><th>This Month</th></tr></thead>
+        <tbody>
+        {% for row in api_usage %}
+        <tr data-today="{{row['today_count']}}" data-month="{{row['month_count']}}">
+            <td class="rank"></td>
+            <td><strong>{{row['name']}}</strong><br><span class="muted">{{row['provider']|capitalize}}</span></td>
+            <td class="count">{{row['today_count']}}</td>
+            <td class="count">{{row['month_count']}}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="empty">No API requests recorded yet.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</section>
+
+<section class="section">
+    <div class="section-head">
+        <div>
+            <h2>Client Usage</h2>
+            <div class="muted">Clients are ranked by request count. Highest usage appears first.</div>
+        </div>
+        <div class="controls">
+            <label for="clientSort">Show highest first:</label>
+            <select id="clientSort" data-table="clientUsageTable">
+                <option value="today">Today</option>
+                <option value="month">This Month</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-wrap">
+    <table id="clientUsageTable">
+        <thead><tr><th>#</th><th>Client ID</th><th>Company</th><th>Today</th><th>This Month</th></tr></thead>
+        <tbody>
+        {% for row in client_usage %}
+        <tr data-today="{{row['today_count']}}" data-month="{{row['month_count']}}">
+            <td class="rank"></td>
+            <td><strong>{{row['client_code']}}</strong></td>
+            <td>{{row['company_name']}}</td>
+            <td class="count">{{row['today_count']}}</td>
+            <td class="count">{{row['month_count']}}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="empty">No client requests recorded yet.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</section>
+
+<script>
+function sortUsage(tableId, metric) {
+    const table = document.getElementById(tableId);
+    if (!table) return;
+    const tbody = table.querySelector('tbody');
+    const rows = Array.from(tbody.querySelectorAll('tr[data-today]'));
+    rows.sort((a,b) => {
+        const diff = Number(b.dataset[metric]) - Number(a.dataset[metric]);
+        if (diff !== 0) return diff;
+        return Number(b.dataset.month) - Number(a.dataset.month);
+    });
+    rows.forEach((row, index) => {
+        const rank = row.querySelector('.rank');
+        if (rank) rank.textContent = index + 1;
+        tbody.appendChild(row);
+    });
+}
+
+document.querySelectorAll('select[data-table]').forEach(select => {
+    const apply = () => sortUsage(select.dataset.table, select.value);
+    select.addEventListener('change', apply);
+    apply();
+});
+</script>
+</body>
+</html>

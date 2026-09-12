@@ -324,6 +324,7 @@
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
+                    client_id: {{ client.id | tojson }},
                     company_name: companyName,
                     service: answers.service,
                     staff: answers.staff,
