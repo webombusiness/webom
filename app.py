@@ -603,6 +603,26 @@ def get_api_usage_report():
         (month,),
     ).fetchone()["total"]
 
+    demo_today = connection.execute(
+        """
+        SELECT COUNT(*) AS total
+        FROM api_usage
+        WHERE client_id IS NULL
+          AND substr(created_at, 1, 10) = ?
+        """,
+        (today,),
+    ).fetchone()["total"]
+
+    demo_month = connection.execute(
+        """
+        SELECT COUNT(*) AS total
+        FROM api_usage
+        WHERE client_id IS NULL
+          AND substr(created_at, 1, 7) = ?
+        """,
+        (month,),
+    ).fetchone()["total"]
+
     connection.close()
 
     return {
@@ -612,6 +632,8 @@ def get_api_usage_report():
         "month": month,
         "total_today": total_today,
         "total_month": total_month,
+        "demo_today": demo_today,
+        "demo_month": demo_month,
     }
 
 
@@ -1601,57 +1623,79 @@ def generate_review():
     staff = data.get("staff", "").strip()
     recommend = data.get("recommend", "").strip()
 
+    # The public /r/avc demo intentionally does not have a real client_id.
+    # Demo requests are tracked with client_id = NULL and shown separately
+    # in Admin -> API Usage.
+    is_demo = client_id in (None, "", 0, "0")
+
     if not company_name:
         return {"error": "Company name is required."}, 400
 
     if not service and not staff and not recommend:
         return {"error": "Please select at least one option."}, 400
 
-    try:
-        client_id = int(client_id)
-    except (TypeError, ValueError):
-        return {"error": "Invalid client information."}, 400
+    client = None
 
-    connection = get_db()
-    client = connection.execute(
-        "SELECT * FROM clients WHERE id = ?",
-        (client_id,)
-    ).fetchone()
-    connection.close()
+    if not is_demo:
+        try:
+            client_id = int(client_id)
+        except (TypeError, ValueError):
+            return {"error": "Invalid client information."}, 400
 
-    if not client:
-        return {"error": "Client not found."}, 404
+        connection = get_db()
+        client = connection.execute(
+            "SELECT * FROM clients WHERE id = ?",
+            (client_id,)
+        ).fetchone()
+        connection.close()
 
-    if client_status(client) != "Active":
-        return {"error": "This review service is currently inactive."}, 403
+        if not client:
+            return {"error": "Client not found."}, 404
+
+        if client_status(client) != "Active":
+            return {"error": "This review service is currently inactive."}, 403
 
     sync_api_pools()
-    assignment = assign_api_to_client(client_id)
 
-    if not assignment:
-        return {
-            "error": "No AI API is configured. Add an AI API key in .env."
-        }, 500
+    if is_demo:
+        # Demo uses the active API pool order directly and falls back through
+        # the remaining active pools. No client assignment is created.
+        active_pools = get_active_api_pools()
 
-    # Always try this client's primary first, then its assigned backup.
-    pool_ids = [assignment["primary_pool_id"]]
+        if not active_pools:
+            return {
+                "error": "No AI API is configured. Add an AI API key in .env."
+            }, 500
 
-    if assignment["backup_pool_id"]:
-        pool_ids.append(assignment["backup_pool_id"])
+        pool_ids = [pool["id"] for pool in active_pools]
+        pool_map = {pool["id"]: pool for pool in active_pools}
+    else:
+        assignment = assign_api_to_client(client_id)
 
-    connection = get_db()
-    placeholders = ",".join("?" for _ in pool_ids)
-    pools = connection.execute(
-        f"""
-        SELECT *
-        FROM api_pools
-        WHERE id IN ({placeholders})
-        """,
-        pool_ids
-    ).fetchall()
-    connection.close()
+        if not assignment:
+            return {
+                "error": "No AI API is configured. Add an AI API key in .env."
+            }, 500
 
-    pool_map = {pool["id"]: pool for pool in pools}
+        # Always try this client's primary first, then its assigned backup.
+        pool_ids = [assignment["primary_pool_id"]]
+
+        if assignment["backup_pool_id"]:
+            pool_ids.append(assignment["backup_pool_id"])
+
+        connection = get_db()
+        placeholders = ",".join("?" for _ in pool_ids)
+        pools = connection.execute(
+            f"""
+            SELECT *
+            FROM api_pools
+            WHERE id IN ({placeholders})
+            """,
+            pool_ids
+        ).fetchall()
+        connection.close()
+
+        pool_map = {pool["id"]: pool for pool in pools}
 
     prompt = f"""
 You write genuine customer review suggestions in natural English.
@@ -1682,9 +1726,13 @@ Rules:
             continue
 
         try:
-            # Count every provider request attempt, including a failed primary
-            # request that causes the assigned backup API to be tried.
-            record_api_request(pool_id, client_id)
+            # Count every provider request attempt. For demo requests client_id
+            # remains NULL so the Admin page can show DEMO separately.
+            record_api_request(
+                pool_id,
+                None if is_demo else client_id
+            )
+
             content = call_ai_pool(pool, prompt)
             reviews = json.loads(content)
 
@@ -1707,14 +1755,12 @@ Rules:
                 f"AI API failed: {pool['name']} "
                 f"({pool['provider']}): {error}"
             )
-            # Primary failed -> automatically try assigned backup.
+            # Primary failed -> automatically try the next available API.
             continue
 
     return {
         "error": "Review suggestions could not be generated right now. Please try again."
     }, 503
-
-
 
 
 init_db()

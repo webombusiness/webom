@@ -31,6 +31,10 @@ button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
 <label>Business Name</label>
 <input name="company_name" value="{{client['company_name']}}" required>
 
+<label>Service / Business Description</label>
+<input name="business_service" value="{{client['business_service'] or ''}}" placeholder="e.g. Food delivery service, hospital and healthcare services" required>
+<small>Tell the AI what this business provides.</small>
+
 <label>Google Review Link</label>
 <input name="google_review_url" value="{{client['google_review_url']}}" required>
 

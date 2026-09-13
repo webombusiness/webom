@@ -32,8 +32,8 @@ main{max-width:1100px;margin:35px auto;padding:0 20px}.welcome{margin-bottom:25p
 {% with messages = get_flashed_messages() %}
 {% if messages %}{% for message in messages %}<div class="alert">{{ message }}</div>{% endfor %}{% endif %}
 {% endwith %}</div>
-{% if expired or status != "Active" %}
-<div class="notice">Your plan is inactive. You can still log in, but the review page and QR code will remain unavailable until your plan is renewed.</div>
+{% if status != "Active" %}
+<div class="notice">Your account is inactive. Please contact Webom AI to renew your service.</div>
 {% endif %}
 <div class="grid">
 <div class="card"><h3>Client ID</h3><div class="value">{{client["client_code"]}}</div></div>
@@ -52,7 +52,7 @@ main{max-width:1100px;margin:35px auto;padding:0 20px}.welcome{margin-bottom:25p
 <button type="submit">Change Password</button>
 </form>
 </div>
-<div class="card"><h3>Account Status</h3><div class="value {{'status-active' if status=='Active' else 'status-inactive'}}">{{status}}</div><p>{{days_remaining}} days left</p></div>
+<div class="card"><h3>Account Status</h3><div class="value {{'status-active' if status=='Active' else 'status-inactive'}}">{{status}}</div></div>
 <div class="card"><h3>Google Review Link</h3><a class="btn {{'disabled' if status!='Active' else ''}}" href="{{client['google_review_url']}}" target="_blank">Open Google Reviews</a></div>
 <div class="card"><h3>Your Review Page</h3><input class="copy" value="{{review_page_url}}" readonly onclick="this.select()"><a class="btn {{'disabled' if status!='Active' else ''}}" href="{{review_page_url}}" target="_blank">Open Review Page</a></div>
 <div class="card">

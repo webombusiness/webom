@@ -73,6 +73,25 @@ table{width:100%;border-collapse:collapse}.table-wrap{overflow-x:auto}th,td{padd
 <section class="section">
     <div class="section-head">
         <div>
+            <h2>Demo Usage</h2>
+            <div class="muted">Requests from the public demo are tracked separately from real clients.</div>
+        </div>
+    </div>
+    <div class="summary">
+        <div class="summary-card">
+            <div class="summary-title">DEMO Requests Today</div>
+            <div class="summary-value">{{demo_today}}</div>
+        </div>
+        <div class="summary-card">
+            <div class="summary-title">DEMO Requests This Month</div>
+            <div class="summary-value">{{demo_month}}</div>
+        </div>
+    </div>
+</section>
+
+<section class="section">
+    <div class="section-head">
+        <div>
             <h2>Client Usage</h2>
             <div class="muted">Clients are ranked by request count. Highest usage appears first.</div>
         </div>

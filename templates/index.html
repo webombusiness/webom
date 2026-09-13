@@ -95,15 +95,15 @@ section{padding:50px 5%}
 <p>Choose the plan that fits your business.</p>
 </div>
 <div class="pricing">
-<div class="price"><h3>Normal Plan</h3><strong>₹700</strong><p>per month</p><ul><li>AI review assistant</li><li>Google review link</li><li>QR code</li><li>Client dashboard</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Normal Plan', '₹700'); return false;">Order on WhatsApp</a></div>
-<div class="price"><h3>Advanced Plan</h3><strong>₹1,200</strong><p>per month</p><ul><li>Everything in Normal</li><li>Priority support</li><li>Advanced business setup</li><li>Custom improvements</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Advanced Plan', '₹1,200'); return false;">Order on WhatsApp</a></div>
+<div class="price"><h3>Normal Plan</h3><strong>₹700</strong><p>&nbsp;</p><ul><li>AI review assistant</li><li>Google review link</li><li>QR code</li><li>Client dashboard</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Normal Plan', '₹700'); return false;">Order on WhatsApp</a></div>
+<div class="price"><h3>Advanced Plan</h3><strong>₹1,200</strong><p>&nbsp;</p><ul><li>Everything in Normal</li><li>Priority support</li><li>Advanced business setup</li><li>Custom improvements</li></ul><a class="btn btn-primary" href="#" onclick="openOrderForm('Advanced Plan', '₹1,200'); return false;">Order on WhatsApp</a></div>
 </div>
 </section>
 
 <section class="contact" id="contact">
 <h2>Ready to improve your reviews?</h2>
-<p>Contact us to get Webom AI set up for your business.</p>
-<a class="btn btn-primary" href="mailto:your@email.com?subject=Webom AI Enquiry">Contact Webom AI</a>
+<p>Want to know more about Webom AI? Message us on WhatsApp and we’ll share the details.</p>
+<a class="btn btn-primary" href="https://wa.me/919012675893?text=Hello%20Webom%20AI%2C%0A%0AI%20want%20to%20know%20more%20about%20your%20services.%20Please%20share%20the%20details%2C%20plans%2C%20pricing%2C%20and%20how%20I%20can%20get%20started." target="_blank" rel="noopener">Contact Webom AI</a>
 </section>
 
 <footer>© 2026 Webom AI. All rights reserved.</footer>
@@ -146,7 +146,7 @@ function openOrderForm(plan, price) {
   document.getElementById("selectedPlan").value = plan;
   document.getElementById("selectedPrice").value = price;
   document.getElementById("selectedPlanText").textContent =
-    "Selected plan: " + plan + " — " + price + "/month";
+    "Selected plan: " + plan + " — " + price + (plan === "Advanced Plan" ? "/month" : "");
   document.getElementById("orderModal").classList.add("show");
   document.getElementById("orderModal").setAttribute("aria-hidden", "false");
 }
@@ -164,7 +164,7 @@ document.getElementById("whatsappOrderForm").addEventListener("submit", function
   const email = document.getElementById("customerEmail").value.trim();
   const message =
     "Hello Webom AI,\n\nI want to order a plan.\n\n" +
-    "Plan: " + plan + "\nPrice: " + price + "/month\n\n" +
+    "Plan: " + plan + "\nPrice: " + price + (plan === "Advanced Plan" ? "/month" : "") + "\n\n" +
     "Customer Information:\nName: " + name + "\nBusiness Name: " + business +
     "\nMobile Number: " + phone + "\nEmail: " + email +
     "\n\nPlease guide me through the next steps.";

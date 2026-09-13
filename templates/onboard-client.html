@@ -32,6 +32,7 @@ button{background:#09b6ed;color:#fff}.secondary{background:#e8eef6;color:#17233d
 <div class="grid">
 <div class="item"><strong>Client ID</strong><div class="value">{{client["client_code"]}}</div></div>
 <div class="item"><strong>Business</strong><div class="value">{{client["company_name"]}}</div></div>
+<div class="item"><strong>Service</strong><div class="value">{{client["business_service"] or "Not set"}}</div></div>
 <div class="item"><strong>Plan</strong><div class="value">{{plan_name}}</div></div>
 <div class="item"><strong>Payment</strong><div class="value">{{"Paid" if client["payment_status"] == "Paid" else "Pending"}}{% if client["last_payment_amount"] %} — ₹{{client["last_payment_amount"]}}{% endif %}</div></div>
 <div class="item"><strong>Validity</strong><div class="value">{{client["plan_days"]}} days</div></div>

@@ -23,6 +23,9 @@ small{color:#667085}
 <small id="next-client-id-hint">This ID is generated automatically. You can change it before creating the client. Example: WEB-0007 → WEB-0008.</small>
 <label>Company Name</label><input name="company_name" required>
 <small>The next client will automatically use the next available ID.</small>
+<label>Service / Business Description</label>
+<input name="business_service" placeholder="e.g. Food delivery service, hospital and healthcare services" required>
+<small>Tell the AI what this business provides. Example: Food delivery service.</small>
 <label>Google Review Link</label><input name="google_review_url" required>
 <label>Logo URL (optional)</label><input name="logo_url">
 <label>Client Mobile Number</label>
@@ -31,7 +34,7 @@ small{color:#667085}
 <label>Client Work Email</label><input type="email" name="client_email" required>
 <label>Client Password</label><input type="password" name="client_password" minlength="6" required>
 <label>Plan Validity — Days</label>
-<input type="number" name="plan_days" value="30" min="1" required>
-<small>Example: 30 = active for 30 days.</small><br>
+<input type="number" name="plan_days" value="365" min="1" required>
+<small>Example: 365 = active for 365 days.</small><br>
 <button type="submit">Create Client</button><a href="/admin">Cancel</a>
 </form></div></body></html>
