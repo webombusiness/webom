@@ -10,6 +10,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageChops
 
@@ -37,6 +38,8 @@ ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH")
 
 if not ADMIN_PASSWORD_HASH:
     raise RuntimeError("ADMIN_PASSWORD_HASH .env file mein set karo.")
+
+GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
 
 
 def get_db():
@@ -821,6 +824,114 @@ def call_ai_pool(pool, prompt):
     raise RuntimeError(f"Unsupported AI provider: {provider}")
 
 
+
+def extract_google_business_query(google_business_url):
+    """Extract a business search query from common Google Search/Maps URLs."""
+    raw_url = (google_business_url or "").strip()
+    if not raw_url:
+        raise ValueError("Google Business / Google Maps URL is required.")
+
+    parsed = urlparse(raw_url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    allowed = host == "google.com" or host.endswith(".google.com") or host == "google.co.in" or host.endswith(".google.co.in")
+    if not allowed:
+        raise ValueError("Please paste a valid Google Search or Google Maps business URL.")
+
+    query_params = parse_qs(parsed.query)
+
+    # If the URL already carries a Place ID, no search request is necessary.
+    for key in ("query_place_id", "place_id", "placeid"):
+        values = query_params.get(key, [])
+        if values and values[0].strip():
+            return None, values[0].strip()
+
+    for key in ("q", "query"):
+        values = query_params.get(key, [])
+        if values and values[0].strip():
+            query = values[0].strip()
+            if query:
+                return query, None
+
+    path = unquote(parsed.path or "")
+    parts = [unquote(part).replace("+", " ").strip() for part in path.split("/") if part.strip()]
+
+    for index, part in enumerate(parts):
+        if part.lower() in {"place", "search"} and index + 1 < len(parts):
+            query = parts[index + 1].strip()
+            if query:
+                return query, None
+
+    if parts:
+        # Handle /maps/search/Business and unusual Maps URLs without q=.
+        candidate = parts[-1].strip()
+        if candidate and candidate.lower() not in {"maps", "search", "place"}:
+            return candidate, None
+
+    raise ValueError("Could not find the business name in this Google URL. Please copy the full Google Search/Maps URL.")
+
+
+def resolve_google_review_link(google_business_url):
+    """Resolve a Google business URL to a Place ID and direct review URL."""
+    if not GOOGLE_MAPS_API_KEY:
+        raise RuntimeError("GOOGLE_MAPS_API_KEY is missing in the .env file.")
+
+    query, direct_place_id = extract_google_business_query(google_business_url)
+
+    if direct_place_id:
+        place_id = direct_place_id
+    else:
+        endpoint = "https://places.googleapis.com/v1/places:searchText"
+        payload = json.dumps({
+            "textQuery": query,
+            "maxResultCount": 1,
+        }).encode("utf-8")
+        api_request = Request(
+            endpoint,
+            data=payload,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+                "X-Goog-FieldMask": "places.id",
+            },
+        )
+
+        try:
+            with urlopen(api_request, timeout=20) as response:
+                raw = response.read().decode("utf-8")
+        except HTTPError as error:
+            try:
+                error_body = error.read().decode("utf-8", errors="replace")
+            except Exception:
+                error_body = str(error)
+            raise RuntimeError(
+                f"Google Places API HTTP {error.code}: {error_body}"
+            ) from error
+        except URLError as error:
+            raise RuntimeError(
+                f"Google Places API connection failed: {error.reason}"
+            ) from error
+
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise RuntimeError("Google Places API returned invalid JSON.") from error
+
+        places = result.get("places")
+        if not isinstance(places, list) or not places:
+            error_info = result.get("error")
+            if error_info:
+                raise RuntimeError(f"Google Places API error: {error_info}")
+            raise RuntimeError("No matching Google business was found for this URL.")
+
+        place_id = places[0].get("id")
+        if not isinstance(place_id, str) or not place_id.strip():
+            raise RuntimeError("Google Places API did not return a Place ID.")
+        place_id = place_id.strip()
+
+    review_url = f"https://search.google.com/local/writereview?placeid={place_id}"
+    return place_id, review_url
+
 def init_db():
     connection = get_db()
 
@@ -893,6 +1004,15 @@ def init_db():
     if "valid_until" not in columns:
         connection.execute(
             "ALTER TABLE clients ADD COLUMN valid_until TEXT"
+        )
+
+    if "google_business_url" not in columns:
+        connection.execute(
+            "ALTER TABLE clients ADD COLUMN google_business_url TEXT"
+        )
+    if "google_place_id" not in columns:
+        connection.execute(
+            "ALTER TABLE clients ADD COLUMN google_place_id TEXT"
         )
 
     # Purane clients ko bhi unique human-readable Client ID do.
@@ -1077,7 +1197,7 @@ def client_dashboard():
         f"Email: {client['client_email']}\n"
         "Please extend my subscription. I will coordinate the payment and renewal with you on WhatsApp."
     )
-    from urllib.parse import quote
+    from urllib.parse import quote, urlparse, parse_qs, unquote
     whatsapp_extend_url = f"https://wa.me/{whatsapp_number}?text={quote(whatsapp_message)}"
 
     return render_template(
@@ -1148,17 +1268,39 @@ def api_usage():
     )
 
 
+
+
+@app.route("/admin/resolve-google-review", methods=["POST"])
+@admin_required
+def resolve_google_review():
+    data = request.get_json(silent=True) or {}
+    google_business_url = str(data.get("google_business_url", "")).strip()
+    if not google_business_url:
+        return {"success": False, "error": "Google Business / Google Maps URL is required."}, 400
+
+    try:
+        place_id, review_url = resolve_google_review_link(google_business_url)
+        return {
+            "success": True,
+            "place_id": place_id,
+            "google_review_url": review_url,
+        }
+    except Exception as error:
+        print(f"Google review link resolution failed: {error}")
+        return {"success": False, "error": str(error)}, 400
+
 @app.route("/admin/add-client", methods=["GET", "POST"])
 @admin_required
 def add_client():
     suggested_client_code = next_client_code()
 
     if request.method == "POST":
-        # Auto-generated ID is shown to the admin but remains editable.
         client_code = request.form.get("client_code", "").strip().upper() or suggested_client_code
         company_name = request.form.get("company_name", "").strip()
         business_service = request.form.get("business_service", "").strip()
         company_slug = make_company_slug(company_name, client_code)
+        google_business_url = request.form.get("google_business_url", "").strip()
+        google_place_id = request.form.get("google_place_id", "").strip()
         google_review_url = request.form.get("google_review_url", "").strip()
         client_phone = request.form.get("client_phone", "").strip()
         logo_url = request.form.get("logo_url", "").strip()
@@ -1166,8 +1308,13 @@ def add_client():
         client_password = request.form.get("client_password", "")
         plan_days_text = request.form.get("plan_days", "365").strip()
 
-        if not client_code or not company_name or not business_service or not google_review_url:
-            flash("Client ID, company name, business service and Google Review link are required.")
+        if not client_code or not company_name or not business_service or not google_business_url or not google_place_id or not google_review_url:
+            flash("Client ID, company name, business service, Google Business URL and generated Google Review Link are required.")
+            return render_template("add-client.html", suggested_client_code=client_code)
+
+        expected_review_url = f"https://search.google.com/local/writereview?placeid={google_place_id}"
+        if google_review_url != expected_review_url:
+            flash("Invalid Google review link. Generate the review link again.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
         if not re.fullmatch(r"WEB-\d{4,}", client_code):
@@ -1201,34 +1348,23 @@ def add_client():
             connection.execute(
                 """
                 INSERT INTO clients
-                (client_code, company_name, company_slug, business_service, logo_url, google_review_url,
-                 client_phone, payment_status, last_payment_amount, last_payment_date, client_email, client_password_hash, plan_days, valid_until)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (client_code, company_name, company_slug, business_service, logo_url,
+                 google_business_url, google_place_id, google_review_url,
+                 client_phone, payment_status, last_payment_amount, last_payment_date,
+                 client_email, client_password_hash, plan_days, valid_until)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    client_code,
-                    company_name,
-                    company_slug,
-                    business_service,
-                    logo_url,
-                    google_review_url,
-                    client_phone,
-                    'Pending',
-                    None,
-                    None,
-                    client_email,
-                    generate_password_hash(client_password),
-                    plan_days,
-                    valid_until,
+                    client_code, company_name, company_slug, business_service, logo_url,
+                    google_business_url, google_place_id, google_review_url,
+                    client_phone, 'Pending', None, None, client_email,
+                    generate_password_hash(client_password), plan_days, valid_until,
                 ),
             )
             connection.commit()
-
             new_client = connection.execute(
-                "SELECT id FROM clients WHERE client_code = ?",
-                (client_code,)
+                "SELECT id FROM clients WHERE client_code = ?", (client_code,)
             ).fetchone()
-
             connection.close()
 
             if new_client:
@@ -1239,7 +1375,10 @@ def add_client():
         except sqlite3.IntegrityError:
             flash("This Client ID or client email is already in use.")
         finally:
-            connection.close()
+            try:
+                connection.close()
+            except Exception:
+                pass
 
         return render_template("add-client.html", suggested_client_code=client_code)
 
@@ -1262,14 +1401,22 @@ def edit_client(client_id):
         client_code = request.form.get("client_code", "").strip().upper()
         company_name = request.form.get("company_name", "").strip()
         business_service = request.form.get("business_service", "").strip()
+        google_business_url = request.form.get("google_business_url", "").strip()
+        google_place_id = request.form.get("google_place_id", "").strip()
         google_review_url = request.form.get("google_review_url", "").strip()
         client_phone = request.form.get("client_phone", "").strip()
         client_email = request.form.get("client_email", "").strip().lower()
         logo_url = request.form.get("logo_url", "").strip()
 
-        if not client_code or not company_name or not business_service or not google_review_url:
+        if not client_code or not company_name or not business_service or not google_business_url or not google_place_id or not google_review_url:
             connection.close()
-            flash("Client ID, company name, business service and Google Review link are required.")
+            flash("Client ID, company name, business service, Google Business URL and generated Google Review Link are required.")
+            return render_template("edit-client.html", client=client)
+
+        expected_review_url = f"https://search.google.com/local/writereview?placeid={google_place_id}"
+        if google_review_url != expected_review_url:
+            connection.close()
+            flash("Invalid Google review link. Generate the review link again.")
             return render_template("edit-client.html", client=client)
 
         if not re.fullmatch(r"WEB-\d{4,}", client_code):
@@ -1287,19 +1434,14 @@ def edit_client(client_id):
                 """
                 UPDATE clients
                 SET client_code = ?, company_name = ?, company_slug = ?,
-                    business_service = ?, google_review_url = ?, client_phone = ?, client_email = ?, logo_url = ?
+                    business_service = ?, google_business_url = ?, google_place_id = ?,
+                    google_review_url = ?, client_phone = ?, client_email = ?, logo_url = ?
                 WHERE id = ?
                 """,
                 (
-                    client_code,
-                    company_name,
-                    make_company_slug(company_name, client_code),
-                    business_service,
-                    google_review_url,
-                    client_phone,
-                    client_email,
-                    logo_url,
-                    client_id,
+                    client_code, company_name, make_company_slug(company_name, client_code),
+                    business_service, google_business_url, google_place_id,
+                    google_review_url, client_phone, client_email, logo_url, client_id,
                 ),
             )
             connection.commit()

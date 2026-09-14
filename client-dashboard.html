@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="refresh" content="60">
+<link rel="icon" type="image/png" href="/static/images/favicon.png">
+<title>Client Dashboard | Webom AI</title>
+<style>
+:root{--bg:#070b16;--surface:#0e1728;--surface2:#121d31;--line:rgba(148,163,184,.15);--text:#f7fbff;--muted:#8d9bb1;--cyan:#18c8ff;--purple:#8b5cf6;--green:#35d879;--red:#ff6f79}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--text)}
+body:before{content:"";position:fixed;width:600px;height:400px;top:-220px;right:-120px;background:rgba(24,200,255,.08);filter:blur(110px);border-radius:50%;pointer-events:none}
+a{text-decoration:none;color:inherit}
+header{position:sticky;top:0;z-index:20;height:72px;border-bottom:1px solid var(--line);background:rgba(7,11,22,.82);backdrop-filter:blur(18px);display:flex;align-items:center}
+.header-inner{width:min(1160px,92%);margin:auto;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850}
+.brand img{width:38px;height:38px;object-fit:contain;background:#fff;padding:3px;border-radius:10px}
+.brand-text{font-size:17px}.brand-text span{color:var(--cyan)}
+.portal-label{color:#64748a;font-size:10px;margin-left:5px;padding-left:12px;border-left:1px solid var(--line)}
+.logout{padding:10px 14px;border-radius:10px;color:#ffb0b6;border:1px solid rgba(255,111,121,.18);background:rgba(255,111,121,.06);font-size:12px;font-weight:800}
+main{width:min(1160px,92%);margin:0 auto;padding:48px 0 70px}
+.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:25px;margin-bottom:27px}
+.eyebrow{display:inline-flex;align-items:center;gap:7px;color:#87e5ff;font-size:10px;font-weight:900;letter-spacing:1px;text-transform:uppercase}
+.eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+h1{font-size:clamp(34px,4vw,48px);letter-spacing:-2px;line-height:1.05;margin:10px 0 8px}
+.welcome p{color:var(--muted);font-size:13px;margin:0}
+.refresh-note{color:#596980;font-size:10px}
+.alert{padding:13px 15px;border-radius:11px;margin:0 0 18px;border:1px solid rgba(24,200,255,.17);background:rgba(24,200,255,.05);color:#9ce9ff;font-size:12px;font-weight:650}
+.notice{padding:17px 18px;margin-bottom:20px;border:1px solid rgba(255,111,121,.2);background:rgba(255,111,121,.06);border-radius:13px;color:#ffafb5;font-size:12px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:17px;padding:23px;background:linear-gradient(155deg,rgba(18,29,49,.96),rgba(9,15,28,.96));box-shadow:0 15px 45px rgba(0,0,0,.12)}
+.card:after{content:"";position:absolute;width:130px;height:130px;right:-75px;top:-75px;border-radius:50%;background:rgba(24,200,255,.055);filter:blur(15px);pointer-events:none}
+.card h3{margin:0 0 15px;font-size:14px;letter-spacing:-.2px}
+.label{color:#68778e;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.8px}
+.value{font-size:18px;font-weight:800;word-break:break-word;color:#eef5ff}
+.value-small{font-size:13px}
+.status-active{color:var(--green)}.status-inactive{color:var(--red)}
+.status-row{display:flex;align-items:center;gap:8px}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px rgba(53,216,121,.45)}
+.status-dot.off{background:var(--red);box-shadow:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:13px;padding:11px 14px;border-radius:10px;background:linear-gradient(135deg,var(--cyan),#55b8ff);color:#03101a;font-size:11px;font-weight:900;border:0;cursor:pointer}
+.disabled{background:#253248;color:#65748a;pointer-events:none}
+.copy-wrap{display:flex;gap:7px;align-items:center}
+.copy{width:100%;padding:10px 11px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:#080f1c;color:#93a2b8;font-size:10px;outline:none}
+.copy-button{padding:10px 11px;margin:0;white-space:nowrap}
+.password-card{grid-column:span 2}
+.password-card form{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-items:end}
+.field label{display:block;color:#8795ab;font-size:9px;font-weight:800;margin:0 0 6px}
+.field input{width:100%;padding:10px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:#080f1c;color:#eef5ff;outline:none;font-size:12px}
+.field input:focus{border-color:rgba(24,200,255,.5)}
+.password-submit{margin:0;height:38px}
+.subscription-card{border-color:rgba(24,200,255,.19);background:linear-gradient(145deg,rgba(17,32,52,.98),rgba(9,17,31,.98))}
+.whatsapp-btn{background:linear-gradient(135deg,#35d879,#79e99d);color:#04140a}
+.card-description{color:#7d8ca3;font-size:11px;line-height:1.65;margin:-4px 0 12px}
+ 
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.password-card{grid-column:span 2}}
+@media(max-width:650px){header{height:65px}.portal-label{display:none}.header-inner,main{width:92%}.welcome{display:block}.refresh-note{margin-top:12px}.grid{grid-template-columns:1fr}.password-card{grid-column:auto}.password-card form{grid-template-columns:1fr}.plan-layout{grid-template-columns:1fr}.card{padding:20px}}
+</style>
+</head>
+<body>
+<header>
+    <div class="header-inner">
+        <a class="brand" href="/">
+            <img src="/static/images/favicon.png" alt="Webom AI">
+            <span class="brand-text">Webom <span>AI</span></span>
+            <span class="portal-label">CLIENT PORTAL</span>
+        </a>
+        <a class="logout" href="/client-logout">Log out</a>
+    </div>
+</header>
+
+<main>
+    <div class="welcome">
+        <div>
+            <div class="eyebrow"><i></i> Business dashboard</div>
+            <h1>Welcome, {{client["company_name"]}}</h1>
+            <p>Manage your Webom AI review tools and account details.</p>
+        </div>
+        <div class="refresh-note">Dashboard refreshes automatically</div>
+    </div>
+
+    {% with messages = get_flashed_messages() %}
+    {% if messages %}
+        {% for message in messages %}<div class="alert">{{ message }}</div>{% endfor %}
+    {% endif %}
+    {% endwith %}
+
+    {% if status != "Active" %}
+    <div class="notice">Your account is inactive. Please contact Webom AI to renew your service.</div>
+    {% endif %}
+
+    <div class="grid">
+        <div class="card">
+            <div class="label">Account</div>
+            <h3>Client ID</h3>
+            <div class="value">{{client["client_code"]}}</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Business</div>
+            <h3>Business Name</h3>
+            <div class="value">{{client["company_name"]}}</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Login</div>
+            <h3>Account Email</h3>
+            <div class="value value-small">{{client["client_email"]}}</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Status</div>
+            <h3>Account Status</h3>
+            <div class="status-row">
+                <span class="status-dot {{'off' if status!='Active' else ''}}"></span>
+                <div class="value {{'status-active' if status=='Active' else 'status-inactive'}}">{{status}}</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">Google</div>
+            <h3>Google Review Link</h3>
+            <p class="card-description">Open your configured Google review destination.</p>
+            <a class="btn {{'disabled' if status!='Active' else ''}}" href="{{client['google_review_url']}}" target="_blank" rel="noopener">Open Google Reviews ↗</a>
+        </div>
+
+        <div class="card">
+            <div class="label">Public Page</div>
+            <h3>Your Review Page</h3>
+            <div class="copy-wrap">
+                <input class="copy" id="reviewUrl" value="{{review_page_url}}" readonly>
+                <button class="btn copy-button" type="button" onclick="copyReviewUrl()">Copy</button>
+            </div>
+            <a class="btn {{'disabled' if status!='Active' else ''}}" href="{{review_page_url}}" target="_blank" rel="noopener">Open Review Page ↗</a>
+        </div>
+
+        <div class="card">
+            <div class="label">Marketing</div>
+            <h3>QR Code</h3>
+            <p class="card-description">Download your branded QR poster and place it where customers can scan it.</p>
+            <a class="btn {{'disabled' if status!='Active' else ''}}" href="{{url_for('download_qr', client_id=client['id'])}}">Download QR ↓</a>
+        </div>
+
+        <div class="card password-card" id="changePasswordForm">
+            <div class="label">Security</div>
+            <h3>Change Password</h3>
+            <p class="card-description">Use your current password and choose a new password with at least 6 characters.</p>
+            <form method="POST" action="/client-change-password">
+                <div class="field">
+                    <label for="current_password">Current Password</label>
+                    <input id="current_password" type="password" name="current_password" placeholder="Current password" autocomplete="current-password" required>
+                </div>
+                <div class="field">
+                    <label for="new_password">New Password</label>
+                    <input id="new_password" type="password" name="new_password" placeholder="New password" minlength="6" autocomplete="new-password" required>
+                </div>
+                <div class="field">
+                    <label for="confirm_password">Confirm New Password</label>
+                    <input id="confirm_password" type="password" name="confirm_password" placeholder="Confirm password" minlength="6" autocomplete="new-password" required>
+                </div>
+                <button class="btn password-submit" type="submit">Change Password</button>
+            </form>
+        </div>
+
+        <div class="card subscription-card">
+            <div class="label">Renewal</div>
+            <h3>Extend Subscription</h3>
+            <p class="card-description">Need more time? Contact Webom AI on WhatsApp to renew or extend your subscription.</p>
+            <a class="btn whatsapp-btn" href="{{whatsapp_extend_url}}" target="_blank" rel="noopener">Request Extension on WhatsApp ↗</a>
+        </div>
+    </div>
+</main>
+
+<script>
+function copyReviewUrl(){
+    const input=document.getElementById("reviewUrl");
+    navigator.clipboard.writeText(input.value).then(function(){
+        const button=document.querySelector(".copy-button");
+        const old=button.textContent;
+        button.textContent="Copied";
+        setTimeout(function(){button.textContent=old;},1500);
+    }).catch(function(){
+        input.select();
+        document.execCommand("copy");
+    });
+}
+</script>
+</body>
+</html>

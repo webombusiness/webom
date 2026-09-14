@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><link rel="icon" type="image/png" href="/static/images/favicon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client Onboarding | Webom AI</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f5f8fc;margin:0;color:#17233d}
+.wrap{max-width:900px;margin:35px auto;padding:0 18px}
+.card{background:#fff;border-radius:18px;padding:28px;box-shadow:0 10px 30px rgba(0,0,0,.08);margin-bottom:20px}
+h1{margin:0 0 8px}.muted{color:#667085}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.item{background:#f7f9fc;border:1px solid #e4e9f1;border-radius:10px;padding:14px}
+.item strong{display:block;margin-bottom:6px}.value{word-break:break-word}
+textarea{width:100%;box-sizing:border-box;min-height:300px;padding:14px;border:1px solid #ccd5e2;border-radius:10px;font:15px/1.5 Arial}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button,.btn{border:0;border-radius:9px;padding:12px 18px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
+button{background:#09b6ed;color:#fff}.secondary{background:#e8eef6;color:#17233d}
+.success{color:#16803c;font-weight:600;margin-top:10px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card">
+<h1>Client Onboarding</h1>
+<p class="muted">Review all client details before sending the setup message.</p>
+</div>
+
+<div class="card">
+<h2>Client Details</h2>
+<div class="grid">
+<div class="item"><strong>Client ID</strong><div class="value">{{client["client_code"]}}</div></div>
+<div class="item"><strong>Business</strong><div class="value">{{client["company_name"]}}</div></div>
+<div class="item"><strong>Service</strong><div class="value">{{client["business_service"] or "Not set"}}</div></div>
+<div class="item"><strong>Plan</strong><div class="value">{{plan_name}}</div></div>
+<div class="item"><strong>Payment</strong><div class="value">{{"Paid" if client["payment_status"] == "Paid" else "Pending"}}{% if client["last_payment_amount"] %} — ₹{{client["last_payment_amount"]}}{% endif %}</div></div>
+<div class="item"><strong>Validity</strong><div class="value">{{client["plan_days"]}} days</div></div>
+<div class="item"><strong>Client Login</strong><div class="value">{{client["client_email"] or "Not set"}}</div></div>
+<div class="item"><strong>Mobile</strong><div class="value">{{client["client_phone"] or "Not set"}}</div></div>
+<div class="item"><strong>Review Page</strong><div class="value">{{review_page_url}}</div></div>
+<div class="item"><strong>Google Review Link</strong><div class="value">{{client["google_review_url"]}}</div></div>
+<div class="item"><strong>QR Download</strong><div class="value">{{qr_url}}</div></div>
+</div>
+</div>
+
+<div class="card">
+<h2>Client Credentials</h2>
+<p class="muted">Enter the password you just set for this client. It is used only to prepare the WhatsApp message and is not saved here.</p>
+<input id="clientPassword" type="text" placeholder="Enter client password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccd5e2;border-radius:10px;font-size:16px;">
+
+<h2 style="margin-top:24px;">WhatsApp Setup Message</h2>
+<textarea id="onboardingMessage" readonly>Hello {{client["company_name"]}},
+
+Welcome to Webom AI!
+
+Your account is ready.
+
+Client ID: {{client["client_code"]}}
+Plan: {{plan_name}}
+Payment: {{"Paid" if client["payment_status"] == "Paid" else "Pending"}}{% if client["last_payment_amount"] %} — ₹{{client["last_payment_amount"]}}{% endif %}
+Validity: {{client["plan_days"]}} days
+
+Login Email: {{client["client_email"] or "Not set"}}
+Password: [Enter client password above]
+Login URL: {{login_url}}
+
+Review Page: {{review_page_url}}
+QR Download: {{qr_url}}
+
+Please log in and change your password after your first login.
+
+Thank you,
+Webom AI</textarea>
+
+<div class="actions" style="margin-top:14px;">
+<button type="button" onclick="copyMessage()">Copy WhatsApp Message</button>
+{% if client["client_phone"] %}
+<button type="button" onclick="openWhatsApp()">Open WhatsApp</button>
+{% endif %}
+<a class="btn secondary" href="/admin">Back to Admin</a>
+</div>
+<div id="status" class="success"></div>
+</div>
+</div>
+
+<script>
+function getMessage(){
+  const password = document.getElementById("clientPassword").value.trim();
+  if(!password){
+    document.getElementById("status").textContent="Please enter the client password first.";
+    return "";
+  }
+  return document.getElementById("onboardingMessage").value.replace(
+    "Password: [Enter client password above]",
+    "Password: " + password
+  );
+}
+function copyMessage(){
+  const message=getMessage();
+  if(!message) return;
+  navigator.clipboard.writeText(message).then(function(){
+    document.getElementById("status").textContent="Message copied.";
+  });
+}
+function openWhatsApp(){
+  let number="{{client['client_phone'] or ''}}".replace(/[^0-9]/g,"");
+  if(number.startsWith("0")) number="91"+number.substring(1);
+  if(!number) return;
+  const message=getMessage();
+  if(!message) return;
+  window.open("https://wa.me/"+number+"?text="+encodeURIComponent(message),"_blank");
+}
+</script>
+</body>
+</html>
