@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><link rel="icon" type="image/png" href="/static/images/favicon.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Edit Client</title>
+<title>Edit Client | Webom AI</title>
 <style>
 body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;color:#17233f}
 .wrap{max-width:760px;margin:40px auto;padding:0 18px}
@@ -11,11 +11,17 @@ body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;color:#17233f}
 h1{margin-top:0}
 label{display:block;font-weight:600;margin:16px 0 7px}
 input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccd5e2;border-radius:9px;font-size:16px}
-small{display:block;color:#58708f;margin-top:6px}
+input[readonly]{background:#f4f7fb;color:#344054}
+small{display:block;color:#58708f;margin-top:6px;line-height:1.45}
 .actions{display:flex;gap:10px;margin-top:24px}
 button,.back{border:0;border-radius:9px;padding:12px 18px;font-weight:600;cursor:pointer;text-decoration:none}
 button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
+button:disabled{opacity:.65;cursor:wait}
 .notice{padding:12px;background:#eef7ff;border-radius:9px;margin-bottom:16px}
+.status{margin-top:8px;font-size:13px;min-height:18px}.status.ok{color:#087f5b}.status.error{color:#c62828}.status.loading{color:#667085}
+.google-review-box{padding:14px;background:#f8fbff;border:1px solid #dce8f5;border-radius:10px;margin-top:8px}
+.generate-row{display:flex;gap:8px;align-items:center;margin-top:10px}.generate-row button{padding:10px 14px}
+@media(max-width:560px){.wrap{margin:18px auto}.card{padding:22px}.actions{flex-direction:column}.generate-row button{width:100%}}
 </style>
 </head>
 <body>
@@ -23,7 +29,7 @@ button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
 <div class="card">
 <h1>Edit Client</h1>
 <div class="notice">Only the administrator can edit client details. Client ID and business information control this client's review page and QR code.</div>
-<form method="POST">
+<form method="POST" id="editClientForm">
 <label>Client ID</label>
 <input name="client_code" value="{{client['client_code']}}" pattern="WEB-[0-9]{4,}" required>
 <small>Must be unique. Changing it also updates the client's public review URL and QR destination.</small>
@@ -35,8 +41,20 @@ button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
 <input name="business_service" value="{{client['business_service'] or ''}}" placeholder="e.g. Food delivery service, hospital and healthcare services" required>
 <small>Tell the AI what this business provides.</small>
 
-<label>Google Review Link</label>
-<input name="google_review_url" value="{{client['google_review_url']}}" required>
+<label>Google Business / Google Maps URL</label>
+<input id="googleBusinessUrl" name="google_business_url" type="url" value="{{client['google_business_url'] or ''}}" placeholder="Paste the client's Google Maps business URL" autocomplete="off">
+<small>If you change this URL, Webom AI will find the new Place ID and generate a new direct Google review link. If it stays unchanged, the saved link is reused without another Google API call.</small>
+<div class="generate-row">
+    <button type="button" id="generateGoogleBtn">Generate Review Link</button>
+</div>
+<div id="googleStatus" class="status"></div>
+
+<div class="google-review-box">
+<label style="margin-top:0">Google Review Link</label>
+<input id="googleReviewUrl" name="google_review_url" type="url" value="{{client['google_review_url'] or ''}}" readonly required placeholder="The direct review URL will appear here automatically">
+<input id="googlePlaceId" name="google_place_id" type="hidden" value="{{client['google_place_id'] or ''}}">
+<small>Generated from the Google Place ID. This saved link is used later by the customer review flow.</small>
+</div>
 
 <label>Client Mobile Number</label>
 <input type="tel" name="client_phone" value="{{client['client_phone'] or ''}}" placeholder="+91 9876543210">
@@ -48,11 +66,88 @@ button{background:#09b6ed;color:#fff}.back{background:#e8eef6;color:#17233f}
 <input name="logo_url" value="{{client['logo_url'] or ''}}">
 
 <div class="actions">
-<button type="submit">Save Changes</button>
+<button type="submit" id="saveClientBtn">Save Changes</button>
 <a class="back" href="/admin">Cancel</a>
 </div>
 </form>
 </div>
 </div>
+<script>
+const form=document.getElementById("editClientForm");
+const businessInput=document.getElementById("googleBusinessUrl");
+const reviewInput=document.getElementById("googleReviewUrl");
+const placeInput=document.getElementById("googlePlaceId");
+const statusBox=document.getElementById("googleStatus");
+const generateButton=document.getElementById("generateGoogleBtn");
+const saveButton=document.getElementById("saveClientBtn");
+const initialBusinessUrl=businessInput.value.trim();
+let lastResolvedUrl=initialBusinessUrl;
+let resolving=false;
+
+function setStatus(text,type=""){
+    statusBox.textContent=text;
+    statusBox.className="status"+(type?" "+type:"");
+}
+
+async function resolveGoogleReview(force=false){
+    const businessUrl=businessInput.value.trim();
+    if(!businessUrl){
+        setStatus("Leave the saved Google Business URL unchanged, or paste a Google Maps URL to generate a new link.","error");
+        return false;
+    }
+    if(!force && businessUrl===lastResolvedUrl && reviewInput.value.trim()) return true;
+
+    resolving=true;
+    generateButton.disabled=true;
+    saveButton.disabled=true;
+    setStatus("Finding business and generating direct review link...","loading");
+    try{
+        const response=await fetch("/admin/resolve-google-review",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({google_business_url:businessUrl})
+        });
+        const data=await response.json();
+        if(!response.ok || !data.success) throw new Error(data.error||"Google review link could not be generated.");
+        placeInput.value=data.place_id||"";
+        reviewInput.value=data.google_review_url||"";
+        lastResolvedUrl=businessUrl;
+        setStatus("Google review link generated successfully.","ok");
+        return true;
+    }catch(error){
+        setStatus(error.message||"Google review link could not be generated.","error");
+        return false;
+    }finally{
+        resolving=false;
+        generateButton.disabled=false;
+        saveButton.disabled=false;
+    }
+}
+
+generateButton.addEventListener("click",()=>resolveGoogleReview(true));
+businessInput.addEventListener("blur",()=>{
+    if(businessInput.value.trim()!==initialBusinessUrl) resolveGoogleReview(true);
+});
+businessInput.addEventListener("input",()=>{
+    if(businessInput.value.trim()!==lastResolvedUrl){
+        reviewInput.value="";
+        placeInput.value="";
+        setStatus("");
+    }
+});
+
+form.addEventListener("submit",async function(event){
+    if(resolving){
+        event.preventDefault();
+        return;
+    }
+    const businessUrl=businessInput.value.trim();
+    if(businessUrl && businessUrl!==lastResolvedUrl){
+        event.preventDefault();
+        const ok=await resolveGoogleReview(true);
+        if(ok) form.submit();
+    }
+});
+</script>
 </body>
 </html>
