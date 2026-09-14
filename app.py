@@ -843,6 +843,7 @@ def init_db():
             client_code TEXT UNIQUE,
             company_name TEXT NOT NULL,
             company_slug TEXT NOT NULL UNIQUE,
+            business_service TEXT,
             logo_url TEXT,
             google_review_url TEXT NOT NULL,
             client_phone TEXT,
@@ -851,7 +852,7 @@ def init_db():
             last_payment_date TEXT,
             client_email TEXT,
             client_password_hash TEXT,
-            plan_days INTEGER DEFAULT 30,
+            plan_days INTEGER DEFAULT 365,
             valid_until TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             is_active INTEGER DEFAULT 1
@@ -865,6 +866,9 @@ def init_db():
 
     if "client_code" not in columns:
         connection.execute("ALTER TABLE clients ADD COLUMN client_code TEXT")
+
+    if "business_service" not in columns:
+        connection.execute("ALTER TABLE clients ADD COLUMN business_service TEXT")
 
     if "payment_status" not in columns:
         connection.execute("ALTER TABLE clients ADD COLUMN payment_status TEXT DEFAULT 'Pending'")
@@ -884,7 +888,7 @@ def init_db():
         )
     if "plan_days" not in columns:
         connection.execute(
-            "ALTER TABLE clients ADD COLUMN plan_days INTEGER DEFAULT 30"
+            "ALTER TABLE clients ADD COLUMN plan_days INTEGER DEFAULT 365"
         )
     if "valid_until" not in columns:
         connection.execute(
@@ -907,7 +911,7 @@ def init_db():
         "SELECT id, plan_days FROM clients WHERE valid_until IS NULL OR valid_until = ''"
     ).fetchall()
     for old_client in old_clients:
-        plan_days = int(old_client["plan_days"] or 30)
+        plan_days = int(old_client["plan_days"] or 365)
         expiry = now_utc() + timedelta(days=plan_days)
         connection.execute(
             "UPDATE clients SET valid_until = ? WHERE id = ?",
@@ -941,7 +945,7 @@ def home():
     return render_template("index.html")
 
 
-@app.route("/login", methods=["GET", "POST"])
+@app.route("/webom-control-7fK92", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
@@ -1071,9 +1075,6 @@ def client_dashboard():
         f"Client ID: {client['client_code']}\n"
         f"Business Name: {client['company_name']}\n"
         f"Email: {client['client_email']}\n"
-        f"Current Plan: {client['plan_days'] or 0} days\n"
-        f"Current Valid Until: {client['valid_until'] or 'Not set'}\n"
-        f"Days Remaining: {days_left(client) if days_left(client) is not None else 0}\n\n"
         "Please extend my subscription. I will coordinate the payment and renewal with you on WhatsApp."
     )
     from urllib.parse import quote
@@ -1085,8 +1086,6 @@ def client_dashboard():
         review_page_url=review_page_url,
         whatsapp_extend_url=whatsapp_extend_url,
         status=client_status(client),
-        days_remaining=days_left(client),
-        expired=is_plan_expired(client),
     )
 
 
@@ -1158,16 +1157,17 @@ def add_client():
         # Auto-generated ID is shown to the admin but remains editable.
         client_code = request.form.get("client_code", "").strip().upper() or suggested_client_code
         company_name = request.form.get("company_name", "").strip()
+        business_service = request.form.get("business_service", "").strip()
         company_slug = make_company_slug(company_name, client_code)
         google_review_url = request.form.get("google_review_url", "").strip()
         client_phone = request.form.get("client_phone", "").strip()
         logo_url = request.form.get("logo_url", "").strip()
         client_email = request.form.get("client_email", "").strip().lower()
         client_password = request.form.get("client_password", "")
-        plan_days_text = request.form.get("plan_days", "30").strip()
+        plan_days_text = request.form.get("plan_days", "365").strip()
 
-        if not client_code or not company_name or not google_review_url:
-            flash("Client ID, company name and Google Review link are required.")
+        if not client_code or not company_name or not business_service or not google_review_url:
+            flash("Client ID, company name, business service and Google Review link are required.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
         if not re.fullmatch(r"WEB-\d{4,}", client_code):
@@ -1201,14 +1201,15 @@ def add_client():
             connection.execute(
                 """
                 INSERT INTO clients
-                (client_code, company_name, company_slug, logo_url, google_review_url,
+                (client_code, company_name, company_slug, business_service, logo_url, google_review_url,
                  client_phone, payment_status, last_payment_amount, last_payment_date, client_email, client_password_hash, plan_days, valid_until)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     client_code,
                     company_name,
                     company_slug,
+                    business_service,
                     logo_url,
                     google_review_url,
                     client_phone,
@@ -1260,14 +1261,15 @@ def edit_client(client_id):
     if request.method == "POST":
         client_code = request.form.get("client_code", "").strip().upper()
         company_name = request.form.get("company_name", "").strip()
+        business_service = request.form.get("business_service", "").strip()
         google_review_url = request.form.get("google_review_url", "").strip()
         client_phone = request.form.get("client_phone", "").strip()
         client_email = request.form.get("client_email", "").strip().lower()
         logo_url = request.form.get("logo_url", "").strip()
 
-        if not client_code or not company_name or not google_review_url:
+        if not client_code or not company_name or not business_service or not google_review_url:
             connection.close()
-            flash("Client ID, company name and Google Review link are required.")
+            flash("Client ID, company name, business service and Google Review link are required.")
             return render_template("edit-client.html", client=client)
 
         if not re.fullmatch(r"WEB-\d{4,}", client_code):
@@ -1285,13 +1287,14 @@ def edit_client(client_id):
                 """
                 UPDATE clients
                 SET client_code = ?, company_name = ?, company_slug = ?,
-                    google_review_url = ?, client_phone = ?, client_email = ?, logo_url = ?
+                    business_service = ?, google_review_url = ?, client_phone = ?, client_email = ?, logo_url = ?
                 WHERE id = ?
                 """,
                 (
                     client_code,
                     company_name,
                     make_company_slug(company_name, client_code),
+                    business_service,
                     google_review_url,
                     client_phone,
                     client_email,
@@ -1860,10 +1863,17 @@ def generate_review():
 
         pool_map = {pool["id"]: pool for pool in pools}
 
+    business_service = (
+        (client["business_service"] or "").strip()
+        if client and "business_service" in client.keys()
+        else ""
+    )
+
     prompt = f"""
 You write genuine customer review suggestions in natural English.
 
 Company: {company_name}
+Business service: {business_service or "Not provided"}
 Service experience: {service or "Not provided"}
 Staff experience: {staff or "Not provided"}
 Recommendation: {recommend or "Not provided"}
