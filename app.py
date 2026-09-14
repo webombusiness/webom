@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageChops
+
 import qrcode
 from dotenv import load_dotenv
 from flask import (
@@ -1600,16 +1602,177 @@ def download_qr(client_id):
         _external=True
     )
 
-    qr_image = qrcode.make(review_page_url)
+    # ============================================================
+    # BRANDED QR POSTER
+    # ============================================================
+    # Fixed poster layout: the design is generated here for every client.
+    # The QR encodes only the client's WebOM review-page URL; that URL is
+    # never printed as text on the poster.
+    poster_width = 1200
+    poster_height = 1600
+    margin = 28
+
+    poster = Image.new("RGB", (poster_width, poster_height), "white")
+    draw = ImageDraw.Draw(poster)
+
+    def load_font(size, bold=False):
+        # WebOM ships its own TrueType fonts so poster text renders identically
+        # on localhost and production/VPS. Never fall back to Pillow's tiny
+        # bitmap default font for the poster.
+        bundled = BASE_DIR / "static" / "fonts" / (
+            "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+        )
+        if not bundled.exists():
+            raise RuntimeError(
+                f"WebOM poster font is missing: {bundled}"
+            )
+        return ImageFont.truetype(str(bundled), size)
+
+    def bbox(text, font):
+        return draw.textbbox((0, 0), text, font=font)
+
+    def centered(text, y, font, fill):
+        box = bbox(text, font)
+        x = (poster_width - (box[2] - box[0])) // 2
+        draw.text((x, y), text, font=font, fill=fill)
+
+    def fit_font(text, max_width, size, min_size=28, bold=True):
+        while size > min_size:
+            font = load_font(size, bold)
+            if bbox(text, font)[2] - bbox(text, font)[0] <= max_width:
+                return font
+            size -= 2
+        return load_font(min_size, bold)
+
+    # ---- Color side bands, matching the supplied reference style. ----
+    top_h = 205
+    draw.polygon([(margin, margin), (poster_width - margin, margin),
+                  (poster_width - margin, 250), (poster_width // 2, 78),
+                  (margin, 250)], fill="white")
+    draw.polygon([(margin, margin), (poster_width // 2, 78),
+                  (margin, 250)], fill="#e1261c")
+    draw.polygon([(poster_width // 2, 78), (poster_width - margin, margin),
+                  (poster_width - margin, 250)], fill="#ffad00")
+
+    bottom_y = poster_height - 210
+    draw.polygon([(margin, bottom_y), (poster_width - margin, poster_height - margin),
+                  (margin, poster_height - margin)], fill="#078b49")
+    draw.polygon([(poster_width // 3, poster_height - margin),
+                  (poster_width - margin, bottom_y),
+                  (poster_width - margin, poster_height - margin)], fill="#0865e8")
+
+    # Thin black outer frame.
+    draw.rectangle((margin, margin, poster_width - margin, poster_height - margin),
+                   outline="black", width=5)
+
+    # ---- Client branding ----
+    logo_drawn = False
+    logo_url = (client["logo_url"] or "").strip()
+    if logo_url:
+        try:
+            req = Request(logo_url, headers={"User-Agent": "Mozilla/5.0 WebOM-AI"})
+            with urlopen(req, timeout=10) as response:
+                logo = Image.open(io.BytesIO(response.read())).convert("RGBA")
+
+            alpha = logo.getchannel("A")
+            abox = alpha.getbbox()
+            if abox:
+                logo = logo.crop(abox)
+
+            # Remove white canvas around logos so the real mark stays large.
+            white_bg = Image.new("RGB", logo.size, "white")
+            white_bg.paste(logo, (0, 0), logo)
+            diff = ImageChops.difference(white_bg, Image.new("RGB", logo.size, "white"))
+            wbox = diff.getbbox()
+            if wbox:
+                logo = logo.crop(wbox)
+
+            max_w, max_h = 620, 230
+            scale = min(max_w / logo.width, max_h / logo.height, 1.0)
+            logo = logo.resize((max(1, int(logo.width * scale)),
+                                max(1, int(logo.height * scale))), Image.Resampling.LANCZOS)
+            lx = (poster_width - logo.width) // 2
+            ly = 105
+            poster.paste(logo, (lx, ly), logo)
+            logo_drawn = True
+        except Exception as error:
+            print(f"QR poster logo could not be loaded for client {client_id}: {error}")
+
+    company_name = (client["company_name"] or "Your Business").strip()
+    if not logo_drawn:
+        company_font = fit_font(company_name, poster_width - 160, 68, 32, True)
+        centered(company_name, 118, company_font, "#172b4d")
+
+    # Small divider under the branding.
+    draw.rectangle((poster_width // 2 - 80, 300, poster_width // 2 + 80, 306), fill="#09b6ed")
+
+    # ---- Google review section ----
+    centered("REVIEW US ON", 340, load_font(52, True), "#111111")
+
+    google_font = load_font(120, False)
+    google = [("G", "#4285F4"), ("o", "#DB4437"), ("o", "#F4B400"),
+              ("g", "#4285F4"), ("l", "#0F9D58"), ("e", "#DB4437")]
+    widths = [bbox(ch, google_font)[2] - bbox(ch, google_font)[0] for ch, _ in google]
+    total = sum(widths)
+    gx = (poster_width - total) // 2
+    for (ch, color), w in zip(google, widths):
+        draw.text((gx, 405), ch, font=google_font, fill=color)
+        gx += w
+
+    rating_font = load_font(42, True)
+    star_font = load_font(43, False)
+    rating = "5.0"
+    stars = "★ ★ ★ ★ ★"
+    rw = bbox(rating, rating_font)[2] - bbox(rating, rating_font)[0]
+    sw = bbox(stars, star_font)[2] - bbox(stars, star_font)[0]
+    rx = (poster_width - rw - 28 - sw) // 2
+    draw.text((rx, 535), rating, font=rating_font, fill="#17233d")
+    draw.text((rx + rw + 28, 532), stars, font=star_font, fill="#F4B400")
+
+    # ---- QR with colored Google-style corner brackets ----
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_H,
+        box_size=16,
+        border=4,
+    )
+    qr.add_data(review_page_url)
+    qr.make(fit=True)
+    qr_image = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+    qr_size = 610
+    qr_image = qr_image.resize((qr_size, qr_size), Image.Resampling.NEAREST)
+    qx = (poster_width - qr_size) // 2
+    qy = 625
+    poster.paste(qr_image, (qx, qy))
+
+    # Four open corner brackets outside the QR. They do not overlap the code.
+    bracket = 95
+    stroke = 13
+    gap = 16
+    red, orange, green, blue = "#ff1717", "#ff9d00", "#0a9f55", "#126be8"
+    # top-left
+    draw.line([(qx-gap, qy+bracket), (qx-gap, qy-gap), (qx+bracket, qy-gap)], fill=red, width=stroke)
+    # top-right
+    draw.line([(qx+qr_size-bracket, qy-gap), (qx+qr_size+gap, qy-gap), (qx+qr_size+gap, qy+bracket)], fill=orange, width=stroke)
+    # bottom-left
+    draw.line([(qx-gap, qy+qr_size-bracket), (qx-gap, qy+qr_size+gap), (qx+bracket, qy+qr_size+gap)], fill=green, width=stroke)
+    # bottom-right
+    draw.line([(qx+qr_size-bracket, qy+qr_size+gap), (qx+qr_size+gap, qy+qr_size+gap), (qx+qr_size+gap, qy+qr_size-bracket)], fill=blue, width=stroke)
+
+    # ---- Footer: only WebOM AI ----
+    footer_font = load_font(32, True)
+    centered("WebOM AI", poster_height - 105, footer_font, "white")
+
+    # Save the completed poster into memory before sending it to the browser.
     image_bytes = io.BytesIO()
-    qr_image.save(image_bytes, format="PNG")
+    poster.save(image_bytes, format="PNG", optimize=True)
     image_bytes.seek(0)
 
     return send_file(
         image_bytes,
         mimetype="image/png",
         as_attachment=True,
-        download_name=f"{client['company_slug']}-qr.png",
+        download_name=f"{client['company_slug']}-qr-poster.png",
     )
 
 

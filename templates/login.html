@@ -1,113 +1,79 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Webom Admin Login</title>
-
-    <style>
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-family: Arial, sans-serif;
-            background: #f4f7fb;
-        }
-
-        .login-box {
-            width: 100%;
-            max-width: 400px;
-            padding: 30px;
-            background: white;
-            border-radius: 14px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
-        }
-
-        h1 {
-            margin-top: 0;
-            text-align: center;
-        }
-
-        p {
-            text-align: center;
-            color: #666;
-        }
-
-        label {
-            display: block;
-            margin-top: 18px;
-            margin-bottom: 6px;
-            font-weight: bold;
-        }
-
-        input {
-            width: 100%;
-            padding: 12px;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            font-size: 15px;
-        }
-
-        button {
-            width: 100%;
-            margin-top: 24px;
-            padding: 12px;
-            border: none;
-            border-radius: 8px;
-            background: #111827;
-            color: white;
-            font-size: 16px;
-            cursor: pointer;
-        }
-
-        .error {
-            margin-top: 15px;
-            color: #d00;
-            text-align: center;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/static/images/favicon.png">
+<title>Admin Login | Webom AI</title>
+<style>
+:root{--bg:#070b16;--surface:#0e1728;--line:rgba(148,163,184,.16);--text:#f7fbff;--muted:#8d9bb1;--cyan:#18c8ff;--purple:#8b5cf6;--red:#ff737d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);display:flex;align-items:center;justify-content:center;overflow:hidden}
+body:before,body:after{content:"";position:fixed;width:480px;height:480px;border-radius:50%;filter:blur(115px);opacity:.2;pointer-events:none}
+body:before{top:-220px;left:-120px;background:var(--cyan)}
+body:after{right:-160px;bottom:-220px;background:var(--purple)}
+.wrap{position:relative;z-index:1;width:min(1020px,92%);display:grid;grid-template-columns:1fr 410px;gap:80px;align-items:center}
+.brand{display:flex;align-items:center;gap:11px;color:#fff;text-decoration:none;font-size:20px;font-weight:850}
+.brand img{width:40px;height:40px;padding:3px;object-fit:contain;background:#fff;border-radius:11px}
+.left .kicker{display:inline-flex;align-items:center;gap:8px;margin-top:55px;padding:8px 12px;border:1px solid rgba(24,200,255,.2);background:rgba(24,200,255,.06);border-radius:999px;color:#8de8ff;font-size:10px;font-weight:900;letter-spacing:1px;text-transform:uppercase}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+h1{font-size:clamp(42px,5vw,62px);line-height:1.04;letter-spacing:-2.8px;margin:20px 0 16px}
+.gradient{background:linear-gradient(100deg,#fff,#8de8ff,#aa8dff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.left p{max-width:530px;color:var(--muted);font-size:15px;line-height:1.8;margin:0}
+.login-shell{padding:1px;border-radius:23px;background:linear-gradient(135deg,rgba(24,200,255,.45),rgba(139,92,246,.35),rgba(255,255,255,.08));box-shadow:0 30px 80px rgba(0,0,0,.4)}
+.card{padding:32px;border-radius:22px;background:linear-gradient(160deg,#10192c,#0a1120);border:1px solid rgba(255,255,255,.06)}
+.card h2{margin:0 0 7px;font-size:25px;letter-spacing:-.7px}
+.sub{margin:0 0 24px;color:#78879e;font-size:12px;line-height:1.6}
+.flash{padding:11px 12px;margin-bottom:15px;border-radius:10px;background:rgba(255,115,125,.08);border:1px solid rgba(255,115,125,.2);color:#ffadb2;font-size:12px}
+label{display:block;margin:15px 0 7px;color:#c5d0df;font-size:11px;font-weight:800}
+input{width:100%;padding:13px 14px;border:1px solid rgba(148,163,184,.2);border-radius:10px;outline:none;background:#080f1c;color:#f5f8ff;font-size:14px}
+input:focus{border-color:rgba(24,200,255,.55);box-shadow:0 0 0 3px rgba(24,200,255,.07)}
+button{width:100%;margin-top:22px;padding:13px;border:0;border-radius:11px;background:linear-gradient(135deg,var(--cyan),#5db7ff);color:#03101a;font-size:14px;font-weight:900;cursor:pointer;box-shadow:0 12px 28px rgba(24,200,255,.16)}
+.back{text-align:center;margin-top:19px}.back a{color:#83dcff;text-decoration:none;font-size:12px;font-weight:700}
+.security{text-align:center;margin-top:16px;color:#596980;font-size:10px}
+@media(max-width:820px){body{overflow:auto;padding:35px 0}.wrap{grid-template-columns:1fr;gap:30px}.left{display:none}.login-shell{max-width:430px;width:100%;margin:auto}}
+@media(max-width:480px){.card{padding:25px}.wrap{width:92%}}
+</style>
 </head>
-
 <body>
-    <div class="login-box">
-        <h1>Webom</h1>
-        <p>Admin Dashboard</p>
+<div class="wrap">
+    <div class="left">
+        <a class="brand" href="/">
+            <img src="/static/images/favicon.png" alt="Webom AI">
+            <span>Webom <span style="color:#18c8ff">AI</span></span>
+        </a>
+        <div class="kicker"><span class="dot"></span> Secure admin portal</div>
+        <h1>Run your business from <span class="gradient">one place.</span></h1>
+        <p>Manage clients, payments, subscriptions, API assignments and your Webom AI review system from the admin dashboard.</p>
+    </div>
 
-        <form method="POST">
-            <label for="username">Username</label>
-            <input
-                type="text"
-                id="username"
-                name="username"
-                required
-                autocomplete="username"
-            >
+    <div class="login-shell">
+        <div class="card">
+            <h2>Admin Login</h2>
+            <p class="sub">Sign in to access the Webom AI administration dashboard.</p>
 
-            <label for="password">Password</label>
-            <input
-                type="password"
-                id="password"
-                name="password"
-                required
-                autocomplete="current-password"
-            >
-
-            <button type="submit">Login</button>
-        </form>
-
-        {% with messages = get_flashed_messages() %}
+            {% with messages = get_flashed_messages() %}
             {% if messages %}
                 {% for message in messages %}
-                    <div class="error">{{ message }}</div>
+                <div class="flash">{{ message }}</div>
                 {% endfor %}
             {% endif %}
-        {% endwith %}
+            {% endwith %}
+
+            <form method="POST">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required autocomplete="username" autofocus>
+
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required autocomplete="current-password">
+
+                <button type="submit">Sign In to Admin →</button>
+            </form>
+
+            <div class="back"><a href="/">← Back to Webom AI</a></div>
+            <div class="security">● Private administration access</div>
+        </div>
     </div>
+</div>
 </body>
 </html>
