@@ -1,25 +1,28 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><link rel="icon" type="image/png" href="/static/images/favicon.png"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/static/images/favicon.png">
 <title>Add Client | Webom AI</title>
 <style>
-body{font-family:Arial;background:#f5f8fc;margin:0;padding:35px;color:#17233d}
-.box{max-width:650px;margin:auto;background:white;padding:30px;border-radius:16px;box-shadow:0 5px 25px #0001}
+body{font-family:Arial,sans-serif;background:#f5f8fc;margin:0;padding:35px;color:#17233d}
+.box{max-width:650px;margin:auto;background:#fff;padding:30px;border-radius:16px;box-shadow:0 5px 25px #0001}
 h1{margin-top:0}label{display:block;font-weight:bold;margin:15px 0 7px}
-input{width:100%;padding:12px;border:1px solid #ccd3dd;border-radius:8px;box-sizing:border-box}
+input{width:100%;padding:12px;border:1px solid #ccd3dd;border-radius:8px;box-sizing:border-box;font-size:16px}
 input[readonly]{background:#f4f7fb;color:#344054}
 button{margin-top:22px;padding:13px 22px;border:0;border-radius:8px;background:#09b6ed;color:#fff;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.65;cursor:wait}
 a{margin-left:15px;color:#0879d1}.flash{color:#c62828;margin-bottom:12px}
-small{color:#667085;display:block;margin-top:6px;line-height:1.45}
-.status{margin-top:8px;font-size:13px;min-height:18px}.status.ok{color:#087f5b}.status.error{color:#c62828}.status.loading{color:#667085}
+small{display:block;color:#667085;margin-top:6px;line-height:1.45}
+.status{margin-top:9px;min-height:18px;font-size:13px}.status.ok{color:#087f5b}.status.error{color:#c62828}.status.loading{color:#667085}
 .google-review-box{padding:14px;background:#f8fbff;border:1px solid #dce8f5;border-radius:10px;margin-top:8px}
-.generate-row{display:flex;gap:8px;align-items:center;margin-top:10px}.generate-row button{margin-top:0;padding:10px 14px}
-@media(max-width:560px){body{padding:18px}.box{padding:22px}.generate-row{flex-direction:column;align-items:stretch}.generate-row button{width:100%}}
+.generate-row{margin-top:10px}.generate-row button{margin-top:0}
+@media(max-width:560px){body{padding:18px}.box{padding:22px}.generate-row button{width:100%}}
 </style>
 </head>
-<body><div class="box">
+<body>
+<div class="box">
 <h1>Add New Client</h1>
 {% with messages = get_flashed_messages() %}
 {% for message in messages %}<div class="flash">{{message}}</div>{% endfor %}
@@ -29,7 +32,8 @@ small{color:#667085;display:block;margin-top:6px;line-height:1.45}
 <input name="client_code" value="{{ suggested_client_code }}" placeholder="WEB-0001" autocomplete="off" pattern="WEB-[0-9]{4,}" required>
 <small id="next-client-id-hint">This ID is generated automatically. You can change it before creating the client. Example: WEB-0007 → WEB-0008.</small>
 
-<label>Company Name</label><input name="company_name" required>
+<label>Company Name</label>
+<input name="company_name" required>
 <small>The next client will automatically use the next available ID.</small>
 
 <label>Service / Business Description</label>
@@ -38,9 +42,10 @@ small{color:#667085;display:block;margin-top:6px;line-height:1.45}
 
 <label>Google Business / Google Maps URL</label>
 <input id="googleBusinessUrl" name="google_business_url" type="url" placeholder="Paste the client's Google Maps business URL" autocomplete="off" required>
-<small>Paste the Google Maps/Search URL of the business. Webom AI will find the Place ID and create the direct Google review link automatically.</small>
+<small>Paste the full Google Search/Maps URL. Webom AI will find the Place ID and create the direct Google review link automatically.</small>
+
 <div class="generate-row">
-    <button type="button" id="generateGoogleBtn">Generate Review Link</button>
+<button type="button" id="generateGoogleBtn">Generate Review Link</button>
 </div>
 <div id="googleStatus" class="status"></div>
 
@@ -48,20 +53,32 @@ small{color:#667085;display:block;margin-top:6px;line-height:1.45}
 <label style="margin-top:0">Google Review Link</label>
 <input id="googleReviewUrl" name="google_review_url" type="url" readonly required placeholder="The direct review URL will appear here automatically">
 <input id="googlePlaceId" name="google_place_id" type="hidden">
-<small>This is generated automatically from the Google Place ID and saved with the client. No Google API call is needed when customers generate reviews later.</small>
+<small>Generated automatically from the Google Place ID and saved with the client. Customer review generation does not call Google Places later.</small>
 </div>
 
-<label>Logo URL (optional)</label><input name="logo_url">
+<label>Logo URL (optional)</label>
+<input name="logo_url">
+
 <label>Client Mobile Number</label>
 <input type="tel" name="client_phone" placeholder="+91 9876543210">
-<small>Used for client communication and WhatsApp setup messages.</small>
-<label>Client Work Email</label><input type="email" name="client_email" required>
-<label>Client Password</label><input type="password" name="client_password" minlength="6" required>
+<small>Optional. If provided, the client can use this number to log in.</small>
+
+<label>Client Work Email</label>
+<input type="email" name="client_email" placeholder="business@email.com">
+<small>Optional. If provided, the client can use this email to log in.</small>
+<small><strong>At least one login method is required:</strong> email, mobile number, or both. Both use the same password.</small>
+
+<label>Client Password</label>
+<input type="password" name="client_password" minlength="6" required>
+
 <label>Plan Validity — Days</label>
 <input type="number" name="plan_days" value="365" min="1" required>
 <small>Example: 365 = active for 365 days.</small><br>
-<button type="submit" id="createClientBtn">Create Client</button><a href="/admin">Cancel</a>
-</form></div>
+
+<button type="submit" id="createClientBtn">Create Client</button>
+<a href="/admin">Cancel</a>
+</form>
+</div>
 
 <script>
 const form=document.getElementById("addClientForm");
@@ -72,71 +89,69 @@ const statusBox=document.getElementById("googleStatus");
 const generateButton=document.getElementById("generateGoogleBtn");
 const createButton=document.getElementById("createClientBtn");
 let lastResolvedUrl="";
-let resolving=false;
 
 function setStatus(text,type=""){
     statusBox.textContent=text;
     statusBox.className="status"+(type?" "+type:"");
 }
 
-async function resolveGoogleReview(force=false){
-    const businessUrl=businessInput.value.trim();
-    if(!businessUrl){
-        setStatus("Paste a Google Maps business URL first.","error");
+async function resolveGoogleReview(){
+    const raw=businessInput.value.trim();
+    if(!raw){
+        reviewInput.value=""; placeInput.value=""; lastResolvedUrl="";
+        setStatus("Paste a Google Business/Maps URL.","error");
         return false;
     }
-    if(!force && businessUrl===lastResolvedUrl && reviewInput.value.trim()) return true;
 
-    resolving=true;
     generateButton.disabled=true;
-    setStatus("Finding business and generating direct review link...","loading");
+    createButton.disabled=true;
+    setStatus("Finding Google Place ID...","loading");
+
     try{
         const response=await fetch("/admin/resolve-google-review",{
             method:"POST",
             headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({google_business_url:businessUrl})
+            body:JSON.stringify({google_business_url:raw})
         });
         const data=await response.json();
-        if(!response.ok || !data.success) throw new Error(data.error||"Google review link could not be generated.");
 
-        placeInput.value=data.place_id||"";
-        reviewInput.value=data.google_review_url||"";
-        lastResolvedUrl=businessUrl;
-        setStatus("Google review link generated successfully.","ok");
+        if(!response.ok || !data.success){
+            throw new Error(data.error || "Google review link could not be generated.");
+        }
+
+        placeInput.value=data.place_id || "";
+        reviewInput.value=data.google_review_url || "";
+        lastResolvedUrl=raw;
+        setStatus("✓ Direct review link generated.","ok");
         return true;
     }catch(error){
-        reviewInput.value="";
-        placeInput.value="";
-        lastResolvedUrl="";
-        setStatus(error.message||"Google review link could not be generated.","error");
+        reviewInput.value=""; placeInput.value=""; lastResolvedUrl="";
+        setStatus(error.message || "Google review link could not be generated.","error");
         return false;
     }finally{
-        resolving=false;
         generateButton.disabled=false;
+        createButton.disabled=false;
     }
 }
 
-generateButton.addEventListener("click",()=>resolveGoogleReview(true));
-businessInput.addEventListener("blur",()=>resolveGoogleReview(false));
+generateButton.addEventListener("click",resolveGoogleReview);
+businessInput.addEventListener("blur",()=>{
+    const raw=businessInput.value.trim();
+    if(raw && raw!==lastResolvedUrl) resolveGoogleReview();
+});
 businessInput.addEventListener("input",()=>{
     if(businessInput.value.trim()!==lastResolvedUrl){
-        reviewInput.value="";
-        placeInput.value="";
-        setStatus("");
+        reviewInput.value=""; placeInput.value=""; setStatus("");
     }
 });
-
 form.addEventListener("submit",async function(event){
-    if(resolving){
+    const raw=businessInput.value.trim();
+    if(!raw || !placeInput.value.trim() || !reviewInput.value.trim() || raw!==lastResolvedUrl){
         event.preventDefault();
-        return;
-    }
-    const businessUrl=businessInput.value.trim();
-    if(!reviewInput.value.trim() || businessUrl!==lastResolvedUrl){
-        event.preventDefault();
-        const ok=await resolveGoogleReview(true);
+        const ok=await resolveGoogleReview();
         if(ok) form.submit();
     }
 });
 </script>
-</body></html>
+</body>
+</html>

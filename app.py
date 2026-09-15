@@ -76,6 +76,30 @@ def now_utc():
     return datetime.now(timezone.utc)
 
 
+def normalize_login_identifier(value):
+    """Normalize an email/mobile identifier used for client login."""
+    value = (value or "").strip()
+    if "@" in value:
+        return value.lower()
+    digits = re.sub(r"\D", "", value)
+    if digits.startswith("0") and len(digits) == 11:
+        digits = "91" + digits[1:]
+    elif len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
+def normalized_phone_for_login(value):
+    """Return a canonical digit-only phone representation for comparisons."""
+    value = (value or "").strip()
+    digits = re.sub(r"\D", "", value)
+    if digits.startswith("0") and len(digits) == 11:
+        digits = "91" + digits[1:]
+    elif len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
 # WebOM reporting day/month follows India Standard Time (IST).
 REPORTING_TZ = timezone(timedelta(hours=5, minutes=30))
 
@@ -1093,14 +1117,25 @@ def logout():
 @app.route("/client-login", methods=["GET", "POST"])
 def client_login():
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
+        identifier_raw = request.form.get("identifier", "").strip()
         password = request.form.get("password", "")
+        identifier = normalize_login_identifier(identifier_raw)
+        client = None
 
         connection = get_db()
-        client = connection.execute(
-            "SELECT * FROM clients WHERE lower(client_email) = ?",
-            (email,)
-        ).fetchone()
+        if "@" in identifier:
+            client = connection.execute(
+                "SELECT * FROM clients WHERE lower(client_email) = ?",
+                (identifier,)
+            ).fetchone()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM clients WHERE client_phone IS NOT NULL AND client_phone != ''"
+            ).fetchall()
+            for row in rows:
+                if normalized_phone_for_login(row["client_phone"]) == identifier:
+                    client = row
+                    break
         connection.close()
 
         # IMPORTANT: Expired client ko login se block nahi karna.
@@ -1114,7 +1149,7 @@ def client_login():
             session["client_id"] = client["id"]
             return redirect(url_for("client_dashboard"))
 
-        flash("Email ya password galat hai.")
+        flash("Email/mobile number ya password galat hai.")
 
     return render_template("client-login.html")
 
@@ -1194,7 +1229,8 @@ def client_dashboard():
         "Hello Webom AI, I want to extend my subscription.\n\n"
         f"Client ID: {client['client_code']}\n"
         f"Business Name: {client['company_name']}\n"
-        f"Email: {client['client_email']}\n"
+        f"Login Email: {client['client_email'] or 'Not set'}\n"
+        f"Login Mobile: {client['client_phone'] or 'Not set'}\n"
         "Please extend my subscription. I will coordinate the payment and renewal with you on WhatsApp."
     )
     from urllib.parse import quote, urlparse, parse_qs, unquote
@@ -1312,6 +1348,10 @@ def add_client():
             flash("Client ID, company name, business service, Google Business URL and generated Google Review Link are required.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
+        if not client_email and not client_phone:
+            flash("Enter at least one client login method: email or mobile number.")
+            return render_template("add-client.html", suggested_client_code=client_code)
+
         expected_review_url = f"https://search.google.com/local/writereview?placeid={google_place_id}"
         if google_review_url != expected_review_url:
             flash("Invalid Google review link. Generate the review link again.")
@@ -1325,8 +1365,12 @@ def add_client():
             flash("Enter a valid client mobile number.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
-        if not client_email or not client_password:
-            flash("Client email and password are required.")
+        if client_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", client_email):
+            flash("Enter a valid client work email.")
+            return render_template("add-client.html", suggested_client_code=client_code)
+
+        if len(client_password) < 6:
+            flash("Client password must be at least 6 characters.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
         try:
@@ -1337,48 +1381,52 @@ def add_client():
             flash("Plan validity must be at least 1 day.")
             return render_template("add-client.html", suggested_client_code=client_code)
 
-        if len(client_password) < 6:
-            flash("Client password must be at least 6 characters.")
-            return render_template("add-client.html", suggested_client_code=client_code)
-
         valid_until = (now_utc() + timedelta(days=plan_days)).isoformat()
-
         connection = get_db()
         try:
-            connection.execute(
-                """
+            if client_email:
+                existing_email = connection.execute(
+                    "SELECT id FROM clients WHERE lower(client_email) = ?", (client_email,)
+                ).fetchone()
+                if existing_email:
+                    flash("This client email is already in use.")
+                    return render_template("add-client.html", suggested_client_code=client_code)
+
+            if client_phone:
+                phone_norm = normalized_phone_for_login(client_phone)
+                rows = connection.execute(
+                    "SELECT id, client_phone FROM clients WHERE client_phone IS NOT NULL AND client_phone != ''"
+                ).fetchall()
+                if any(normalized_phone_for_login(row["client_phone"]) == phone_norm for row in rows):
+                    flash("This client mobile number is already in use.")
+                    return render_template("add-client.html", suggested_client_code=client_code)
+
+            connection.execute("""
                 INSERT INTO clients
                 (client_code, company_name, company_slug, business_service, logo_url,
                  google_business_url, google_place_id, google_review_url,
                  client_phone, payment_status, last_payment_amount, last_payment_date,
                  client_email, client_password_hash, plan_days, valid_until)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    client_code, company_name, company_slug, business_service, logo_url,
-                    google_business_url, google_place_id, google_review_url,
-                    client_phone, 'Pending', None, None, client_email,
-                    generate_password_hash(client_password), plan_days, valid_until,
-                ),
-            )
+            """, (
+                client_code, company_name, company_slug, business_service, logo_url,
+                google_business_url, google_place_id, google_review_url,
+                client_phone, 'Pending', None, None, client_email,
+                generate_password_hash(client_password), plan_days, valid_until,
+            ))
             connection.commit()
             new_client = connection.execute(
                 "SELECT id FROM clients WHERE client_code = ?", (client_code,)
             ).fetchone()
-            connection.close()
-
             if new_client:
                 assign_api_to_client(new_client["id"])
-
             flash("Client created successfully.")
             return redirect(url_for("dashboard"))
         except sqlite3.IntegrityError:
-            flash("This Client ID or client email is already in use.")
+            connection.rollback()
+            flash("This Client ID is already in use.")
         finally:
-            try:
-                connection.close()
-            except Exception:
-                pass
+            connection.close()
 
         return render_template("add-client.html", suggested_client_code=client_code)
 
@@ -1389,10 +1437,7 @@ def add_client():
 @admin_required
 def edit_client(client_id):
     connection = get_db()
-    client = connection.execute(
-        "SELECT * FROM clients WHERE id = ?", (client_id,)
-    ).fetchone()
-
+    client = connection.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
     if not client:
         connection.close()
         abort(404)
@@ -1413,6 +1458,11 @@ def edit_client(client_id):
             flash("Client ID, company name, business service, Google Business URL and generated Google Review Link are required.")
             return render_template("edit-client.html", client=client)
 
+        if not client_email and not client_phone:
+            connection.close()
+            flash("Enter at least one client login method: email or mobile number.")
+            return render_template("edit-client.html", client=client)
+
         expected_review_url = f"https://search.google.com/local/writereview?placeid={google_place_id}"
         if google_review_url != expected_review_url:
             connection.close()
@@ -1429,26 +1479,50 @@ def edit_client(client_id):
             flash("Enter a valid client mobile number.")
             return render_template("edit-client.html", client=client)
 
+        if client_email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", client_email):
+            connection.close()
+            flash("Enter a valid client work email.")
+            return render_template("edit-client.html", client=client)
+
         try:
-            connection.execute(
-                """
+            if client_email:
+                existing_email = connection.execute(
+                    "SELECT id FROM clients WHERE lower(client_email) = ? AND id != ?",
+                    (client_email, client_id)
+                ).fetchone()
+                if existing_email:
+                    connection.close()
+                    flash("This client email is already in use.")
+                    return render_template("edit-client.html", client=client)
+
+            if client_phone:
+                phone_norm = normalized_phone_for_login(client_phone)
+                rows = connection.execute(
+                    "SELECT id, client_phone FROM clients WHERE client_phone IS NOT NULL AND client_phone != '' AND id != ?",
+                    (client_id,)
+                ).fetchall()
+                if any(normalized_phone_for_login(row["client_phone"]) == phone_norm for row in rows):
+                    connection.close()
+                    flash("This client mobile number is already in use.")
+                    return render_template("edit-client.html", client=client)
+
+            connection.execute("""
                 UPDATE clients
                 SET client_code = ?, company_name = ?, company_slug = ?,
                     business_service = ?, google_business_url = ?, google_place_id = ?,
                     google_review_url = ?, client_phone = ?, client_email = ?, logo_url = ?
                 WHERE id = ?
-                """,
-                (
-                    client_code, company_name, make_company_slug(company_name, client_code),
-                    business_service, google_business_url, google_place_id,
-                    google_review_url, client_phone, client_email, logo_url, client_id,
-                ),
-            )
+            """, (
+                client_code, company_name, make_company_slug(company_name, client_code),
+                business_service, google_business_url, google_place_id,
+                google_review_url, client_phone, client_email, logo_url, client_id,
+            ))
             connection.commit()
             flash("Client details updated successfully.")
             return redirect(url_for("dashboard"))
         except sqlite3.IntegrityError:
-            flash("This Client ID or client email is already in use.")
+            connection.rollback()
+            flash("This Client ID is already in use.")
             return render_template("edit-client.html", client=client)
         finally:
             connection.close()

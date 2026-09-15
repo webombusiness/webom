@@ -35,6 +35,9 @@ h1{font-size:clamp(34px,4vw,48px);letter-spacing:-2px;line-height:1.05;margin:10
 .label{color:#68778e;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.8px}
 .value{font-size:18px;font-weight:800;word-break:break-word;color:#eef5ff}
 .value-small{font-size:13px}
+.login-detail{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.login-detail:first-of-type{margin-top:0;padding-top:0;border-top:0}
+.login-detail-label{display:block;color:#68778e;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.7px;margin-bottom:4px}
 .status-active{color:var(--green)}.status-inactive{color:var(--red)}
 .status-row{display:flex;align-items:center;gap:8px}
 .status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px rgba(53,216,121,.45)}
@@ -105,8 +108,15 @@ h1{font-size:clamp(34px,4vw,48px);letter-spacing:-2px;line-height:1.05;margin:10
 
         <div class="card">
             <div class="label">Login</div>
-            <h3>Account Email</h3>
-            <div class="value value-small">{{client["client_email"]}}</div>
+            <h3>Login Details</h3>
+            <div class="login-detail">
+                <span class="login-detail-label">Email</span>
+                <div class="value value-small">{{client["client_email"] or "Not set"}}</div>
+            </div>
+            <div class="login-detail">
+                <span class="login-detail-label">Mobile</span>
+                <div class="value value-small">{{client["client_phone"] or "Not set"}}</div>
+            </div>
         </div>
 
         <div class="card">

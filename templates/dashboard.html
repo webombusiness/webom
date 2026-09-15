@@ -105,7 +105,8 @@ tbody tr:last-child td{border-bottom:0}
         <p>
             <strong>Client ID:</strong> {{credential_client["client_code"]}}<br>
             <strong>Company:</strong> {{credential_client["company_name"]}}<br>
-            <strong>Login:</strong> {{credential_client["client_email"]}}<br>
+            <strong>Email Login:</strong> {{credential_client["client_email"] or "Not set"}}<br>
+            <strong>Mobile Login:</strong> {{credential_client["client_phone"] or "Not set"}}<br>
             <strong>Temporary Password:</strong> <span id="tempPassword">{{temporary_password}}</span><br>
             <strong>Login URL:</strong> {{request.url_root}}client-login
         </p>
@@ -124,7 +125,8 @@ tbody tr:last-child td{border-bottom:0}
 Your Webom AI account has been created.
 
 Client ID: {{credential_client["client_code"]}}
-Login: {{credential_client["client_email"]}}
+Email Login: {{credential_client["client_email"] or "Not set"}}
+Mobile Login: {{credential_client["client_phone"] or "Not set"}}
 Temporary Password: {{temporary_password}}
 Login URL: {{request.url_root}}client-login
 
@@ -168,7 +170,7 @@ Please log in and change your password after the first login.`;
     <div class="table-scroll">
     <table>
     <thead><tr>
-        <th>Client ID</th><th>Company</th><th>Client Login</th><th>Mobile</th>
+        <th>Client ID</th><th>Company</th><th>Email</th><th>Mobile</th>
         <th>Payment</th><th>Status</th><th>API Assignment</th><th>Validity</th><th>Actions</th>
     </tr></thead>
     <tbody>
@@ -184,7 +186,12 @@ Please log in and change your password after the first login.`;
             <a class="btn qr-btn" href="{{url_for('download_qr', client_id=client['id'])}}" style="margin-top:8px;">Download QR ↓</a>
         </td>
 
-        <td><div class="email">{{client["client_email"] or "Not set"}}</div></td>
+        <td>
+            <div class="email">{{client["client_email"] or "Mobile login"}}</div>
+            {% if client["client_phone"] %}
+            <div class="small" style="margin-top:4px;">Mobile login enabled</div>
+            {% endif %}
+        </td>
         <td>{{client["client_phone"] or "Not set"}}</td>
 
         <td>

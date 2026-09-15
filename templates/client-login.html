@@ -74,14 +74,16 @@ button:hover{transform:translateY(-1px)}
             {% endwith %}
 
             <form method="POST">
-                <label for="email">Work Email</label>
-                <input id="email" type="email" name="email" placeholder="business@email.com" autocomplete="username" required autofocus>
+                <label for="identifier">Email or Mobile Number</label>
+                <input id="identifier" type="text" name="identifier" placeholder="business@email.com or +91 9876543210" autocomplete="username" inputmode="email" required autofocus>
 
                 <label for="password">Password</label>
                 <input id="password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required>
 
                 <button type="submit">Sign In to Dashboard →</button>
             </form>
+
+            <div style="margin-top:10px;color:#66758c;font-size:11px;text-align:center;">Use the email or mobile number saved on your account.</div>
 
             <div class="bottom"><a href="/">← Back to Webom AI</a></div>
             <div class="security"><span>●</span> Private client access</div>
