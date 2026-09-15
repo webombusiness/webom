@@ -958,6 +958,19 @@ def resolve_google_review_link(google_business_url):
 
 def init_db():
     connection = get_db()
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS admin_login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip_address TEXT NOT NULL,
+            username TEXT NOT NULL,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            blocked_until TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(ip_address, username)
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_admin_login_blocked ON admin_login_attempts(blocked_until)")
+
 
     create_api_tables(connection)
 
@@ -1066,6 +1079,102 @@ def init_db():
     connection.close()
 
 
+
+ADMIN_LOGIN_MAX_ATTEMPTS = 5
+ADMIN_LOGIN_LOCK_MINUTES = 15
+
+
+def get_request_ip():
+    return (request.remote_addr or "unknown").strip()[:100]
+
+
+def get_admin_login_lock(connection, ip_address, username):
+    # The lock is enforced by IP first, so changing the username cannot bypass it.
+    # The username is still stored with the attempt record for audit/account tracking.
+    rows = connection.execute(
+        "SELECT failed_attempts, blocked_until FROM admin_login_attempts "
+        "WHERE ip_address = ? AND blocked_until IS NOT NULL",
+        (ip_address,),
+    ).fetchall()
+
+    active_attempts = 0
+    active_blocked_until = None
+    expired_ids = []
+
+    for row in rows:
+        blocked_until = row["blocked_until"]
+        blocked_time = parse_date(blocked_until)
+        if blocked_time and now_utc() < blocked_time:
+            active_attempts = max(active_attempts, int(row["failed_attempts"] or 0))
+            if active_blocked_until is None or blocked_time > parse_date(active_blocked_until):
+                active_blocked_until = blocked_until
+        else:
+            expired_ids.append(row)
+
+    if expired_ids:
+        connection.execute(
+            "UPDATE admin_login_attempts SET failed_attempts = 0, blocked_until = NULL "
+            "WHERE ip_address = ?",
+            (ip_address,),
+        )
+        connection.commit()
+
+    if active_blocked_until:
+        return active_attempts, active_blocked_until
+
+    row = connection.execute(
+        "SELECT failed_attempts FROM admin_login_attempts "
+        "WHERE ip_address = ? AND username = ?",
+        (ip_address, username),
+    ).fetchone()
+    return (int(row["failed_attempts"] or 0), None) if row else (0, None)
+
+
+def record_admin_login_failure(connection, ip_address, username):
+    failed_attempts, blocked_until = get_admin_login_lock(connection, ip_address, username)
+    if blocked_until:
+        return failed_attempts, blocked_until
+    failed_attempts += 1
+    now_value = now_utc().isoformat()
+    if failed_attempts >= ADMIN_LOGIN_MAX_ATTEMPTS:
+        new_blocked_until = (now_utc() + timedelta(minutes=ADMIN_LOGIN_LOCK_MINUTES)).isoformat()
+        connection.execute("""
+            INSERT INTO admin_login_attempts (ip_address, username, failed_attempts, blocked_until, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(ip_address, username) DO UPDATE SET
+                failed_attempts = excluded.failed_attempts, blocked_until = excluded.blocked_until, updated_at = excluded.updated_at
+        """, (ip_address, username, failed_attempts, new_blocked_until, now_value))
+        connection.commit()
+        return failed_attempts, new_blocked_until
+    connection.execute("""
+        INSERT INTO admin_login_attempts (ip_address, username, failed_attempts, blocked_until, updated_at)
+        VALUES (?, ?, ?, NULL, ?)
+        ON CONFLICT(ip_address, username) DO UPDATE SET
+            failed_attempts = excluded.failed_attempts, blocked_until = NULL, updated_at = excluded.updated_at
+    """, (ip_address, username, failed_attempts, now_value))
+    connection.commit()
+    return failed_attempts, None
+
+
+def reset_admin_login_failures(connection, ip_address, username):
+    # Lockout is enforced at IP level, so a successful admin login must clear
+    # every failed-login record for this IP, not only the exact username row.
+    # This prevents old failed attempts from carrying over after a successful login.
+    connection.execute(
+        "DELETE FROM admin_login_attempts WHERE ip_address = ?",
+        (ip_address,),
+    )
+    connection.commit()
+
+
+def format_lock_remaining(blocked_until):
+    blocked_time = parse_date(blocked_until)
+    if blocked_time is None:
+        return f"{ADMIN_LOGIN_LOCK_MINUTES} minutes"
+    seconds = max(0, int((blocked_time - now_utc()).total_seconds()))
+    minutes = (seconds + 59) // 60
+    return "less than 1 minute" if minutes <= 1 else f"{minutes} minutes"
+
 def admin_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
@@ -1094,17 +1203,28 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-
-        if (
-            secrets.compare_digest(username, ADMIN_USERNAME)
-            and check_password_hash(ADMIN_PASSWORD_HASH, password)
-        ):
+        ip_address = get_request_ip()
+        connection = get_db()
+        failed_attempts, blocked_until = get_admin_login_lock(connection, ip_address, username)
+        if blocked_until:
+            remaining = format_lock_remaining(blocked_until)
+            connection.close()
+            flash(f"Too many failed login attempts. Please try again in {remaining}.")
+            return render_template("login.html")
+        valid_credentials = (secrets.compare_digest(username, ADMIN_USERNAME) and check_password_hash(ADMIN_PASSWORD_HASH, password))
+        if valid_credentials:
+            reset_admin_login_failures(connection, ip_address, username)
+            connection.close()
             session.clear()
             session["admin_logged_in"] = True
             return redirect(url_for("dashboard"))
-
-        flash("Invalid username or password.")
-
+        failed_attempts, new_blocked_until = record_admin_login_failure(connection, ip_address, username)
+        connection.close()
+        if new_blocked_until:
+            flash(f"Too many failed login attempts. Admin login is blocked for {ADMIN_LOGIN_LOCK_MINUTES} minutes.")
+        else:
+            remaining_attempts = max(0, ADMIN_LOGIN_MAX_ATTEMPTS - failed_attempts)
+            flash(f"Invalid username or password. {remaining_attempts} attempt(s) remaining.")
     return render_template("login.html")
 
 
