@@ -41,6 +41,27 @@ if not ADMIN_PASSWORD_HASH:
 
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
 
+# WebOM company contact configuration.
+# BOTH company numbers are controlled only through .env.
+# Number 1 is the primary/order number. Number 2 is the backup number.
+# If Number 1 is missing/invalid, Number 2 is used for orders and extensions.
+def normalize_phone_number(value):
+    if not isinstance(value, str):
+        return ""
+    digits = re.sub(r"\D", "", value)
+    if not 8 <= len(digits) <= 15:
+        return ""
+    return digits
+
+def get_company_whatsapp_numbers():
+    number_1 = normalize_phone_number(os.getenv("WHATSAPP_NUMBER_1", ""))
+    number_2 = normalize_phone_number(os.getenv("WHATSAPP_NUMBER_2", ""))
+    return number_1, number_2
+
+def get_company_whatsapp_order_number():
+    number_1, number_2 = get_company_whatsapp_numbers()
+    return number_1 or number_2
+
 
 def get_db():
     connection = sqlite3.connect(DATABASE)
@@ -1195,7 +1216,16 @@ def client_required(function):
 
 @app.route("/")
 def home():
-    return render_template("index.html")
+    # Send both company numbers from the server. The website contains no
+    # hard-coded company phone numbers.
+    whatsapp_number_1, whatsapp_number_2 = get_company_whatsapp_numbers()
+    order_whatsapp_number = whatsapp_number_1 or whatsapp_number_2
+    return render_template(
+        "index.html",
+        whatsapp_number_1=whatsapp_number_1,
+        whatsapp_number_2=whatsapp_number_2,
+        order_whatsapp_number=order_whatsapp_number,
+    )
 
 
 @app.route("/webom-control-7fK92", methods=["GET", "POST"])
@@ -1344,7 +1374,7 @@ def client_dashboard():
         _external=True
     )
 
-    whatsapp_number = os.getenv("WHATSAPP_NUMBER", "919999999999").strip().replace("+", "").replace(" ", "").replace("-", "")
+    whatsapp_number = get_company_whatsapp_order_number()
     whatsapp_message = (
         "Hello Webom AI, I want to extend my subscription.\n\n"
         f"Client ID: {client['client_code']}\n"
