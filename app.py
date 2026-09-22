@@ -870,110 +870,347 @@ def call_ai_pool(pool, prompt):
 
 
 
-def extract_google_business_query(google_business_url):
-    """Extract a business search query from common Google Search/Maps URLs."""
+GOOGLE_PLACE_SEARCH_RADIUS_METERS = 250.0
+GOOGLE_PLACE_MAX_RESULTS = 5
+
+
+def normalize_business_name(value):
+    """Normalize a business name for local matching."""
+    value = str(value or "").lower().strip()
+    value = value.replace("&", " and ")
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return " ".join(value.split())
+
+
+def business_name_similarity(name_a, name_b):
+    """Return a simple 0..1 similarity score for two business names."""
+    a = normalize_business_name(name_a)
+    b = normalize_business_name(name_b)
+
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    if a in b or b in a:
+        return 0.95
+
+    a_words = set(a.split())
+    b_words = set(b.split())
+    if not a_words or not b_words:
+        return 0.0
+
+    intersection = len(a_words & b_words)
+    union = len(a_words | b_words)
+    return intersection / union if union else 0.0
+
+
+def calculate_distance_meters(lat1, lng1, lat2, lng2):
+    """Calculate straight-line distance between two coordinates."""
+    from math import radians, sin, cos, sqrt, atan2
+
+    earth_radius = 6371000.0
+    lat1 = radians(float(lat1))
+    lng1 = radians(float(lng1))
+    lat2 = radians(float(lat2))
+    lng2 = radians(float(lng2))
+
+    dlat = lat2 - lat1
+    dlng = lng2 - lng1
+
+    a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlng / 2) ** 2
+    c = 2 * atan2(sqrt(a), sqrt(max(0.0, 1.0 - a)))
+    return earth_radius * c
+
+
+def extract_coordinates_from_google_url(google_business_url):
+    """Extract latitude/longitude from common Google Maps URL formats."""
+    raw_url = (google_business_url or "").strip()
+    if not raw_url:
+        return None, None
+
+    # Example: .../@23.1150375,70.0292187,17z/...
+    match = re.search(
+        r"@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)",
+        raw_url,
+    )
+    if match:
+        return float(match.group(1)), float(match.group(2))
+
+    # Google Maps internal data commonly contains !3dLAT!4dLNG.
+    match = re.search(
+        r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)",
+        raw_url,
+    )
+    if match:
+        return float(match.group(1)), float(match.group(2))
+
+    # Some URLs contain !2dLNG!3dLAT. Keep the order correct here.
+    match = re.search(
+        r"!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)",
+        raw_url,
+    )
+    if match:
+        longitude = float(match.group(1))
+        latitude = float(match.group(2))
+        return latitude, longitude
+
+    return None, None
+
+
+def extract_direct_place_id_from_google_url(google_business_url):
+    """Extract a Place ID if Google already included one in the URL."""
+    raw_url = (google_business_url or "").strip()
+    if not raw_url:
+        return None
+
+    parsed = urlparse(raw_url)
+    query_params = parse_qs(parsed.query)
+
+    for key in ("query_place_id", "place_id", "placeid"):
+        values = query_params.get(key, [])
+        if values and values[0].strip():
+            return values[0].strip()
+
+    return None
+
+
+def extract_google_business_query(google_business_url, company_name=""):
+    """Extract query, Place ID and coordinates from a Google Search/Maps URL."""
     raw_url = (google_business_url or "").strip()
     if not raw_url:
         raise ValueError("Google Business / Google Maps URL is required.")
 
     parsed = urlparse(raw_url)
     host = (parsed.hostname or "").lower().rstrip(".")
-    allowed = host == "google.com" or host.endswith(".google.com") or host == "google.co.in" or host.endswith(".google.co.in")
+    allowed = (
+        host == "google.com"
+        or host.endswith(".google.com")
+        or host == "google.co.in"
+        or host.endswith(".google.co.in")
+    )
     if not allowed:
         raise ValueError("Please paste a valid Google Search or Google Maps business URL.")
 
     query_params = parse_qs(parsed.query)
+    direct_place_id = extract_direct_place_id_from_google_url(raw_url)
+    latitude, longitude = extract_coordinates_from_google_url(raw_url)
 
-    # If the URL already carries a Place ID, no search request is necessary.
-    for key in ("query_place_id", "place_id", "placeid"):
-        values = query_params.get(key, [])
-        if values and values[0].strip():
-            return None, values[0].strip()
+    # Prefer the Company Name entered by the admin because it is the business
+    # identity we will verify against the Google Places results.
+    query = str(company_name or "").strip()
 
-    for key in ("q", "query"):
-        values = query_params.get(key, [])
-        if values and values[0].strip():
-            query = values[0].strip()
-            if query:
-                return query, None
+    if not query:
+        for key in ("q", "query"):
+            values = query_params.get(key, [])
+            if values and values[0].strip():
+                query = values[0].strip()
+                break
 
-    path = unquote(parsed.path or "")
-    parts = [unquote(part).replace("+", " ").strip() for part in path.split("/") if part.strip()]
+    if not query:
+        path = unquote(parsed.path or "")
+        parts = [
+            unquote(part).replace("+", " ").strip()
+            for part in path.split("/")
+            if part.strip()
+        ]
 
-    for index, part in enumerate(parts):
-        if part.lower() in {"place", "search"} and index + 1 < len(parts):
-            query = parts[index + 1].strip()
-            if query:
-                return query, None
+        for index, part in enumerate(parts):
+            if part.lower() in {"place", "search"} and index + 1 < len(parts):
+                candidate = parts[index + 1].strip()
+                if candidate:
+                    query = candidate
+                    break
 
-    if parts:
-        # Handle /maps/search/Business and unusual Maps URLs without q=.
-        candidate = parts[-1].strip()
-        if candidate and candidate.lower() not in {"maps", "search", "place"}:
-            return candidate, None
+        if not query and parts:
+            candidate = parts[-1].strip()
+            if candidate and candidate.lower() not in {"maps", "search", "place"}:
+                query = candidate
 
-    raise ValueError("Could not find the business name in this Google URL. Please copy the full Google Search/Maps URL.")
+    if not query and not direct_place_id:
+        raise ValueError(
+            "Could not find the business name in this Google URL. "
+            "Please enter the Company Name and paste the full Google Search/Maps URL."
+        )
+
+    return {
+        "query": query,
+        "place_id": direct_place_id,
+        "latitude": latitude,
+        "longitude": longitude,
+    }
 
 
-def resolve_google_review_link(google_business_url):
-    """Resolve a Google business URL to a Place ID and direct review URL."""
+def resolve_google_review_link(google_business_url, company_name=""):
+    """Resolve a Google business URL to the correct Place ID and review URL."""
     if not GOOGLE_MAPS_API_KEY:
         raise RuntimeError("GOOGLE_MAPS_API_KEY is missing in the .env file.")
 
-    query, direct_place_id = extract_google_business_query(google_business_url)
+    details = extract_google_business_query(
+        google_business_url,
+        company_name=company_name,
+    )
 
+    direct_place_id = details["place_id"]
+    target_latitude = details["latitude"]
+    target_longitude = details["longitude"]
+    query = details["query"]
+
+    # If Google itself already gave us a Place ID in the supplied URL, trust
+    # that explicit identifier and do not make another Places request.
     if direct_place_id:
         place_id = direct_place_id
-    else:
-        endpoint = "https://places.googleapis.com/v1/places:searchText"
-        payload = json.dumps({
-            "textQuery": query,
-            "maxResultCount": 1,
-        }).encode("utf-8")
-        api_request = Request(
-            endpoint,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
-                "X-Goog-FieldMask": "places.id",
-            },
+        review_url = f"https://search.google.com/local/writereview?placeid={place_id}"
+        return place_id, review_url
+
+    endpoint = "https://places.googleapis.com/v1/places:searchText"
+
+    payload_data = {
+        "textQuery": query,
+        "pageSize": GOOGLE_PLACE_MAX_RESULTS,
+    }
+
+    # When the Maps URL contains coordinates, bias the Places search around
+    # that exact map area. This prevents another business with the same name
+    # in a different city/area from being selected.
+    if target_latitude is not None and target_longitude is not None:
+        payload_data["locationBias"] = {
+            "circle": {
+                "center": {
+                    "latitude": target_latitude,
+                    "longitude": target_longitude,
+                },
+                "radius": GOOGLE_PLACE_SEARCH_RADIUS_METERS,
+            }
+        }
+
+    payload = json.dumps(payload_data).encode("utf-8")
+    api_request = Request(
+        endpoint,
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+            "X-Goog-FieldMask": "places.id,places.displayName,places.location",
+        },
+    )
+
+    try:
+        with urlopen(api_request, timeout=20) as response:
+            raw = response.read().decode("utf-8")
+    except HTTPError as error:
+        try:
+            error_body = error.read().decode("utf-8", errors="replace")
+        except Exception:
+            error_body = str(error)
+        raise RuntimeError(
+            f"Google Places API HTTP {error.code}: {error_body}"
+        ) from error
+    except URLError as error:
+        raise RuntimeError(
+            f"Google Places API connection failed: {error.reason}"
+        ) from error
+
+    try:
+        result = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Google Places API returned invalid JSON.") from error
+
+    places = result.get("places")
+    if not isinstance(places, list) or not places:
+        error_info = result.get("error")
+        if error_info:
+            raise RuntimeError(f"Google Places API error: {error_info}")
+        raise RuntimeError("No matching Google business was found for this URL.")
+
+    candidates = []
+    for place in places:
+        if not isinstance(place, dict):
+            continue
+
+        candidate_id = place.get("id")
+        display_name = place.get("displayName") or {}
+        candidate_name = display_name.get("text") if isinstance(display_name, dict) else ""
+        location = place.get("location") or {}
+
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            continue
+
+        candidate_lat = location.get("latitude")
+        candidate_lng = location.get("longitude")
+        distance_meters = None
+
+        if (
+            target_latitude is not None
+            and target_longitude is not None
+            and isinstance(candidate_lat, (int, float))
+            and isinstance(candidate_lng, (int, float))
+        ):
+            distance_meters = calculate_distance_meters(
+                target_latitude,
+                target_longitude,
+                candidate_lat,
+                candidate_lng,
+            )
+
+        name_score = business_name_similarity(company_name or query, candidate_name)
+
+        # A nearby exact/similar business should beat a distant same-name result.
+        if distance_meters is not None:
+            distance_score = max(
+                0.0,
+                1.0 - (distance_meters / GOOGLE_PLACE_SEARCH_RADIUS_METERS),
+            )
+            combined_score = (name_score * 0.70) + (distance_score * 0.30)
+        else:
+            distance_score = 0.0
+            combined_score = name_score
+
+        candidates.append({
+            "id": candidate_id.strip(),
+            "name": candidate_name.strip(),
+            "name_score": name_score,
+            "distance_meters": distance_meters,
+            "combined_score": combined_score,
+        })
+
+    if not candidates:
+        raise RuntimeError("Google Places API did not return usable business results.")
+
+    candidates.sort(
+        key=lambda item: (
+            item["combined_score"],
+            item["name_score"],
+            -item["distance_meters"] if item["distance_meters"] is not None else 0,
+        ),
+        reverse=True,
+    )
+
+    best = candidates[0]
+    distance = best["distance_meters"]
+    name_score = best["name_score"]
+
+    # Strong safety checks. Do not blindly accept the first Google result.
+    if distance is not None:
+        if distance > GOOGLE_PLACE_SEARCH_RADIUS_METERS:
+            raise RuntimeError(
+                f"Google found a business named '{best['name']}', but it is "
+                f"{round(distance)} meters away from the location in the URL. "
+                "Please check the Company Name and Google Maps URL."
+            )
+
+        if name_score < 0.70:
+            raise RuntimeError(
+                f"Google found '{best['name']}', but it does not closely match "
+                f"the Company Name '{company_name or query}'. Please check the details."
+            )
+    elif name_score < 0.90:
+        raise RuntimeError(
+            f"Google found '{best['name']}', but the business name could not be "
+            "verified strongly enough. Please paste a more specific Google Maps URL."
         )
 
-        try:
-            with urlopen(api_request, timeout=20) as response:
-                raw = response.read().decode("utf-8")
-        except HTTPError as error:
-            try:
-                error_body = error.read().decode("utf-8", errors="replace")
-            except Exception:
-                error_body = str(error)
-            raise RuntimeError(
-                f"Google Places API HTTP {error.code}: {error_body}"
-            ) from error
-        except URLError as error:
-            raise RuntimeError(
-                f"Google Places API connection failed: {error.reason}"
-            ) from error
-
-        try:
-            result = json.loads(raw)
-        except json.JSONDecodeError as error:
-            raise RuntimeError("Google Places API returned invalid JSON.") from error
-
-        places = result.get("places")
-        if not isinstance(places, list) or not places:
-            error_info = result.get("error")
-            if error_info:
-                raise RuntimeError(f"Google Places API error: {error_info}")
-            raise RuntimeError("No matching Google business was found for this URL.")
-
-        place_id = places[0].get("id")
-        if not isinstance(place_id, str) or not place_id.strip():
-            raise RuntimeError("Google Places API did not return a Place ID.")
-        place_id = place_id.strip()
-
+    place_id = best["id"]
     review_url = f"https://search.google.com/local/writereview?placeid={place_id}"
     return place_id, review_url
 
@@ -1461,11 +1698,19 @@ def api_usage():
 def resolve_google_review():
     data = request.get_json(silent=True) or {}
     google_business_url = str(data.get("google_business_url", "")).strip()
+    company_name = str(data.get("company_name", "")).strip()
+
     if not google_business_url:
         return {"success": False, "error": "Google Business / Google Maps URL is required."}, 400
 
+    if not company_name:
+        return {"success": False, "error": "Company Name is required to verify the correct Google business."}, 400
+
     try:
-        place_id, review_url = resolve_google_review_link(google_business_url)
+        place_id, review_url = resolve_google_review_link(
+            google_business_url,
+            company_name=company_name,
+        )
         return {
             "success": True,
             "place_id": place_id,
@@ -2153,6 +2398,7 @@ def generate_review():
     company_name = data.get("company_name", "").strip()
     service = data.get("service", "").strip()
     staff = data.get("staff", "").strip()
+    service_quality = data.get("service_quality", "").strip()
     recommend = data.get("recommend", "").strip()
 
     # The public /r/avc demo intentionally does not have a real client_id.
@@ -2163,8 +2409,8 @@ def generate_review():
     if not company_name:
         return {"error": "Company name is required."}, 400
 
-    if not service and not staff and not recommend:
-        return {"error": "Please select at least one option."}, 400
+    if not service and not staff and not service_quality and not recommend:
+        return {"error": "Please select at least one option or enter the service you used."}, 400
 
     client = None
 
@@ -2240,9 +2486,10 @@ You write genuine customer review suggestions in natural English.
 
 Company: {company_name}
 Business service: {business_service or "Not provided"}
-Service experience: {service or "Not provided"}
-Staff experience: {staff or "Not provided"}
-Recommendation: {recommend or "Not provided"}
+Service / product used: {service or "Not provided"}
+Staff professionalism: {staff or "Not provided"}
+Service quality: {service_quality or "Not provided"}
+Overall satisfaction: {recommend or "Not provided"}
 
 Create exactly 3 different review suggestions.
 
@@ -2255,6 +2502,8 @@ Rules:
 - Do not invent specific events, prices, names, dates, or promises.
 - Do not make all reviews sound the same.
 - Do not include markdown or explanations.
+- If a service / product is provided, naturally make the review relevant to that service / product.
+- Do not force the service / product name into every review.
 - Use only the information provided.
 """
 

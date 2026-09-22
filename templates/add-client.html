@@ -33,7 +33,7 @@ small{display:block;color:#667085;margin-top:6px;line-height:1.45}
 <small id="next-client-id-hint">This ID is generated automatically. You can change it before creating the client. Example: WEB-0007 → WEB-0008.</small>
 
 <label>Company Name</label>
-<input name="company_name" required>
+<input id="companyName" name="company_name" required>
 <small>The next client will automatically use the next available ID.</small>
 
 <label>Service / Business Description</label>
@@ -82,6 +82,7 @@ small{display:block;color:#667085;margin-top:6px;line-height:1.45}
 
 <script>
 const form=document.getElementById("addClientForm");
+const companyInput=document.getElementById("companyName");
 const businessInput=document.getElementById("googleBusinessUrl");
 const reviewInput=document.getElementById("googleReviewUrl");
 const placeInput=document.getElementById("googlePlaceId");
@@ -89,29 +90,48 @@ const statusBox=document.getElementById("googleStatus");
 const generateButton=document.getElementById("generateGoogleBtn");
 const createButton=document.getElementById("createClientBtn");
 let lastResolvedUrl="";
+let lastResolvedCompany="";
 
 function setStatus(text,type=""){
     statusBox.textContent=text;
     statusBox.className="status"+(type?" "+type:"");
 }
 
+function clearResolvedGoogle(){
+    reviewInput.value="";
+    placeInput.value="";
+    lastResolvedUrl="";
+    lastResolvedCompany="";
+}
+
 async function resolveGoogleReview(){
     const raw=businessInput.value.trim();
+    const company=companyInput.value.trim();
+
+    if(!company){
+        clearResolvedGoogle();
+        setStatus("Enter the Company Name first.","error");
+        return false;
+    }
+
     if(!raw){
-        reviewInput.value=""; placeInput.value=""; lastResolvedUrl="";
+        clearResolvedGoogle();
         setStatus("Paste a Google Business/Maps URL.","error");
         return false;
     }
 
     generateButton.disabled=true;
     createButton.disabled=true;
-    setStatus("Finding Google Place ID...","loading");
+    setStatus("Finding and verifying the correct Google Place...","loading");
 
     try{
         const response=await fetch("/admin/resolve-google-review",{
             method:"POST",
             headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({google_business_url:raw})
+            body:JSON.stringify({
+                google_business_url:raw,
+                company_name:company
+            })
         });
         const data=await response.json();
 
@@ -122,10 +142,11 @@ async function resolveGoogleReview(){
         placeInput.value=data.place_id || "";
         reviewInput.value=data.google_review_url || "";
         lastResolvedUrl=raw;
-        setStatus("✓ Direct review link generated.","ok");
+        lastResolvedCompany=company;
+        setStatus("✓ Google business verified and review link generated.","ok");
         return true;
     }catch(error){
-        reviewInput.value=""; placeInput.value=""; lastResolvedUrl="";
+        clearResolvedGoogle();
         setStatus(error.message || "Google review link could not be generated.","error");
         return false;
     }finally{
@@ -135,18 +156,26 @@ async function resolveGoogleReview(){
 }
 
 generateButton.addEventListener("click",resolveGoogleReview);
-businessInput.addEventListener("blur",()=>{
-    const raw=businessInput.value.trim();
-    if(raw && raw!==lastResolvedUrl) resolveGoogleReview();
-});
+
 businessInput.addEventListener("input",()=>{
     if(businessInput.value.trim()!==lastResolvedUrl){
-        reviewInput.value=""; placeInput.value=""; setStatus("");
+        clearResolvedGoogle();
+        setStatus("");
     }
 });
+
+companyInput.addEventListener("input",()=>{
+    if(companyInput.value.trim()!==lastResolvedCompany){
+        clearResolvedGoogle();
+        setStatus("");
+    }
+});
+
 form.addEventListener("submit",async function(event){
     const raw=businessInput.value.trim();
-    if(!raw || !placeInput.value.trim() || !reviewInput.value.trim() || raw!==lastResolvedUrl){
+    const company=companyInput.value.trim();
+
+    if(!company || !raw || !placeInput.value.trim() || !reviewInput.value.trim() || raw!==lastResolvedUrl || company!==lastResolvedCompany){
         event.preventDefault();
         const ok=await resolveGoogleReview();
         if(ok) form.submit();

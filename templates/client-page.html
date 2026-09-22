@@ -262,6 +262,14 @@ h1{
     font-size:13px;
     line-height:1.6;
 }
+
+.service-label-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.service-label-row h2{margin:0}
+.optional-badge{flex:0 0 auto;padding:5px 9px;border:1px solid rgba(148,163,184,.18);border-radius:999px;color:#94a3b8;background:rgba(148,163,184,.06);font-size:11px;font-weight:700}
+.service-input{width:100%;padding:14px 15px;border:1px solid rgba(148,163,184,.2);border-radius:13px;background:rgba(8,15,28,.75);color:#f8fafc;font:inherit;font-size:15px;outline:none;transition:.18s ease}
+.service-input::placeholder{color:#64748b}
+.service-input:focus{border-color:rgba(79,124,255,.55);box-shadow:0 0 0 3px rgba(79,124,255,.08)}
+.service-help{margin:9px 0 0;color:#718198;font-size:12px;line-height:1.5}
 @media(max-width:650px){
     body{padding:12px 10px 30px}
     .shell{border-radius:22px}
@@ -303,6 +311,22 @@ h1{
 
 <main class="content">
 
+    <div class="question service-question">
+        <div class="service-label-row">
+            <h2>What service did you use?</h2>
+            <span class="optional-badge">Optional</span>
+        </div>
+        <input
+            type="text"
+            id="serviceInput"
+            class="service-input"
+            maxlength="120"
+            placeholder="e.g. Haircut, Wedding Photography, Home Shifting, Dinner, etc."
+            autocomplete="off"
+        >
+        <p class="service-help">Tell us what service or product you are reviewing, if you would like to add more context.</p>
+    </div>
+
     <div class="question">
         <h2>How was the professionalism of our staff?</h2>
         <div class="options" data-question="staff">
@@ -314,17 +338,17 @@ h1{
     </div>
 
     <div class="question">
-        <h2>Was your belongings handled with care?</h2>
-        <div class="options" data-question="service">
-            <button type="button" class="option" data-value="Very carefully">Very carefully</button>
-            <button type="button" class="option" data-value="Somewhat carefully">Somewhat carefully</button>
-            <button type="button" class="option" data-value="Careless">Careless</button>
-            <button type="button" class="option" data-value="Not sure">Not sure</button>
+        <h2>How was the quality of the service you received?</h2>
+        <div class="options" data-question="service_quality">
+            <button type="button" class="option" data-value="Excellent">Excellent</button>
+            <button type="button" class="option" data-value="Good">Good</button>
+            <button type="button" class="option" data-value="Average">Average</button>
+            <button type="button" class="option" data-value="Poor">Poor</button>
         </div>
     </div>
 
     <div class="question">
-        <h2>How satisfied are you with the timeliness of the move?</h2>
+        <h2>How satisfied are you with the overall service?</h2>
         <div class="options" data-question="recommend">
             <button type="button" class="option" data-value="Very satisfied">Very satisfied</button>
             <button type="button" class="option" data-value="Satisfied">Satisfied</button>
@@ -352,10 +376,16 @@ h1{
 const answers = {
     service: "",
     staff: "",
+    service_quality: "",
     recommend: ""
 };
 
 const companyName = {{ client.company_name | tojson }};
+const serviceInput = document.getElementById("serviceInput");
+
+serviceInput.addEventListener("input", () => {
+    answers.service = serviceInput.value.trim();
+});
 
 document.querySelectorAll(".options").forEach(group => {
     const questionName = group.dataset.question;
@@ -377,8 +407,8 @@ document.getElementById("generateBtn").addEventListener("click", async () => {
     const results = document.getElementById("results");
     const button = document.getElementById("generateBtn");
 
-    if (!answers.service && !answers.staff && !answers.recommend) {
-        message.textContent = "Please select at least one option.";
+    if (!answers.staff && !answers.service_quality && !answers.recommend && !answers.service) {
+        message.textContent = "Please select an option or enter the service you used.";
         return;
     }
 
@@ -399,6 +429,7 @@ document.getElementById("generateBtn").addEventListener("click", async () => {
                 company_name: companyName,
                 service: answers.service,
                 staff: answers.staff,
+                service_quality: answers.service_quality,
                 recommend: answers.recommend
             })
         });
