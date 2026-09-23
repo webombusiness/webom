@@ -5,6 +5,7 @@ import sqlite3
 import secrets
 import string
 import re
+import socket
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -193,6 +194,12 @@ def days_left(client):
 # =========================
 # AI API ROTATION + FALLBACK
 # =========================
+
+# Maximum time allowed for one AI provider request.
+# If the primary API does not respond within this time, the next assigned
+# API is tried automatically.
+AI_PROVIDER_TIMEOUT = int(os.getenv("AI_PROVIDER_TIMEOUT", "30"))
+
 
 # Add another provider here later if you want to expand the pool.
 # Only providers with a key present in .env are activated.
@@ -720,7 +727,7 @@ def call_groq(pool, prompt):
 
     api_key = get_pool_api_key(pool)
     model = get_pool_model(pool)
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=api_key, timeout=AI_PROVIDER_TIMEOUT)
 
     response = client.chat.completions.create(
         model=model,
@@ -732,7 +739,7 @@ def call_groq(pool, prompt):
             {"role": "user", "content": prompt},
         ],
         temperature=0.8,
-        max_tokens=500,
+        max_tokens=700,
     )
 
     return response.choices[0].message.content.strip()
@@ -783,7 +790,7 @@ def call_gemini(pool, prompt):
     )
 
     try:
-        with urlopen(request, timeout=60) as response:
+        with urlopen(request, timeout=AI_PROVIDER_TIMEOUT) as response:
             raw = response.read().decode("utf-8")
     except HTTPError as error:
         try:
@@ -792,6 +799,10 @@ def call_gemini(pool, prompt):
             error_body = str(error)
         raise RuntimeError(
             f"Gemini API HTTP {error.code}: {error_body}"
+        ) from error
+    except (TimeoutError, socket.timeout) as error:
+        raise RuntimeError(
+            f"Gemini API timed out after {AI_PROVIDER_TIMEOUT} seconds."
         ) from error
     except URLError as error:
         raise RuntimeError(
@@ -836,7 +847,7 @@ def call_cerebras(pool, prompt):
 
     api_key = get_pool_api_key(pool)
     model = get_pool_model(pool)
-    client = Cerebras(api_key=api_key)
+    client = Cerebras(api_key=api_key, timeout=AI_PROVIDER_TIMEOUT)
 
     response = client.chat.completions.create(
         model=model,
@@ -848,10 +859,51 @@ def call_cerebras(pool, prompt):
             {"role": "user", "content": prompt},
         ],
         temperature=0.8,
-        max_tokens=500,
+        max_tokens=700,
     )
 
     return response.choices[0].message.content.strip()
+
+def parse_review_response(content):
+    """Parse the required 3-review JSON array from an AI response.
+
+    Providers are instructed to return only JSON, but some models may wrap
+    valid JSON in markdown fences or surrounding text. Strip those harmless
+    wrappers before failing the provider.
+    """
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("AI returned an empty response.")
+
+    cleaned = content.strip()
+
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+    start = cleaned.find("[")
+    end = cleaned.rfind("]")
+
+    if start >= 0 and end > start:
+        cleaned = cleaned[start:end + 1]
+
+    try:
+        value = json.loads(cleaned)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"AI returned invalid review JSON: {error}") from error
+
+    if not isinstance(value, list) or len(value) != 3:
+        raise ValueError("AI did not return exactly 3 reviews.")
+
+    reviews = [
+        review.strip()
+        for review in value
+        if isinstance(review, str) and review.strip()
+    ]
+
+    if len(reviews) != 3:
+        raise ValueError("Invalid review format.")
+
+    return reviews
 
 
 def call_ai_pool(pool, prompt):
@@ -2522,19 +2574,7 @@ Rules:
             )
 
             content = call_ai_pool(pool, prompt)
-            reviews = json.loads(content)
-
-            if not isinstance(reviews, list) or len(reviews) != 3:
-                raise ValueError("AI did not return exactly 3 reviews.")
-
-            reviews = [
-                review.strip()
-                for review in reviews
-                if isinstance(review, str) and review.strip()
-            ]
-
-            if len(reviews) != 3:
-                raise ValueError("Invalid review format.")
+            reviews = parse_review_response(content)
 
             return {"reviews": reviews}
 
