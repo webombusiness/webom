@@ -21,6 +21,8 @@ from flask import (
     Flask, render_template, request, redirect, url_for,
     session, send_file, abort, flash
 )
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
@@ -29,6 +31,25 @@ BASE_DIR = Path(__file__).resolve().parent
 DATABASE = BASE_DIR / "database.db"
 
 app = Flask(__name__)
+
+# Rate limiting protects public endpoints such as /generate-review from
+# repeated automated requests. The storage URI can be changed later to a
+# shared production backend (for example Redis) through .env.
+RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri=RATELIMIT_STORAGE_URI,
+)
+
+
+@app.errorhandler(429)
+def handle_rate_limit_error(error):
+    return {
+        "error": "Too many review requests. Please try again later."
+    }, 429
+
+
 app.secret_key = os.getenv("SECRET_KEY")
 
 if not app.secret_key:
@@ -2443,6 +2464,8 @@ def download_qr(client_id):
 
 
 @app.route("/generate-review", methods=["POST"])
+@limiter.limit("5 per minute")
+@limiter.limit("50 per day")
 def generate_review():
     data = request.get_json(silent=True) or {}
 
