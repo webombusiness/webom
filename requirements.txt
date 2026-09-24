@@ -3,3 +3,6 @@ groq==0.31.0
 python-dotenv==1.1.1
 qrcode[pil]
 gunicorn==23.0.0
+google-genai
+cerebras-cloud-sdk
+Flask-Limiter==4.1.1
