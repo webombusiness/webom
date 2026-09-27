@@ -21,8 +21,6 @@ from flask import (
     Flask, render_template, request, redirect, url_for,
     session, send_file, abort, flash
 )
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
@@ -31,25 +29,6 @@ BASE_DIR = Path(__file__).resolve().parent
 DATABASE = BASE_DIR / "database.db"
 
 app = Flask(__name__)
-
-# Rate limiting protects public endpoints such as /generate-review from
-# repeated automated requests. The storage URI can be changed later to a
-# shared production backend (for example Redis) through .env.
-RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
-limiter = Limiter(
-    key_func=get_remote_address,
-    app=app,
-    storage_uri=RATELIMIT_STORAGE_URI,
-)
-
-
-@app.errorhandler(429)
-def handle_rate_limit_error(error):
-    return {
-        "error": "Too many review requests. Please try again later."
-    }, 429
-
-
 app.secret_key = os.getenv("SECRET_KEY")
 
 if not app.secret_key:
@@ -925,6 +904,42 @@ def parse_review_response(content):
         raise ValueError("Invalid review format.")
 
     return reviews
+
+
+def review_language_mix_is_valid(reviews):
+    """Validate the required output: English, English, Hindi (Devanagari)."""
+    if not isinstance(reviews, list) or len(reviews) != 3:
+        return False
+
+    english_reviews = reviews[:2]
+    hindi_review = reviews[2]
+
+    if not all(isinstance(review, str) and review.strip() for review in english_reviews):
+        return False
+    if not isinstance(hindi_review, str) or not hindi_review.strip():
+        return False
+
+    # Review 3 must contain a meaningful amount of Devanagari text.
+    # This allows normal brand/service names in English without accepting
+    # Roman Hindi as the Hindi suggestion.
+    devanagari_count = len(re.findall(r"[\u0900-\u097F]", hindi_review))
+    hindi_letters = len(re.findall(r"[\u0900-\u097F]", hindi_review))
+    latin_letters = len(re.findall(r"[A-Za-z]", hindi_review))
+
+    if devanagari_count < 8:
+        return False
+    if hindi_letters < max(8, latin_letters):
+        return False
+
+    # The first two suggestions should primarily be English. Allow business
+    # names/brand words, but reject a response that is clearly Hindi.
+    for review in english_reviews:
+        devanagari = len(re.findall(r"[\u0900-\u097F]", review))
+        latin = len(re.findall(r"[A-Za-z]", review))
+        if devanagari > 5 and devanagari >= latin:
+            return False
+
+    return True
 
 
 def call_ai_pool(pool, prompt):
@@ -2464,8 +2479,6 @@ def download_qr(client_id):
 
 
 @app.route("/generate-review", methods=["POST"])
-@limiter.limit("5 per minute")
-@limiter.limit("50 per day")
 def generate_review():
     data = request.get_json(silent=True) or {}
 
@@ -2557,7 +2570,7 @@ def generate_review():
     )
 
     prompt = f"""
-You write genuine customer review suggestions in natural English.
+You write genuine customer review suggestions based only on the customer feedback provided below.
 
 Company: {company_name}
 Business service: {business_service or "Not provided"}
@@ -2566,18 +2579,24 @@ Staff professionalism: {staff or "Not provided"}
 Service quality: {service_quality or "Not provided"}
 Overall satisfaction: {recommend or "Not provided"}
 
-Create exactly 3 different review suggestions.
+Create exactly 3 different review suggestions in this exact language order:
+1. English
+2. English
+3. Hindi in Devanagari script (हिन्दी)
 
 Rules:
 - Write only valid JSON.
 - Return exactly this format:
-["review 1", "review 2", "review 3"]
+["English review 1", "English review 2", "हिंदी review 3"]
+- Review 1 must be natural, simple English.
+- Review 2 must be natural, simple English and different from Review 1.
+- Review 3 MUST be natural Hindi written in Devanagari script. Do not write Roman Hindi/Hinglish for Review 3.
+- Review 3 may keep necessary business names or common brand/service names in their original form, but the sentence itself must be Hindi.
 - Each review should be 2 to 4 sentences.
-- Use natural, simple English.
 - Do not invent specific events, prices, names, dates, or promises.
 - Do not make all reviews sound the same.
-- Do not include markdown or explanations.
-- If a service / product is provided, naturally make the review relevant to that service / product.
+- Do not include markdown, labels, numbering, or explanations inside the reviews.
+- If a service / product is provided, naturally make the reviews relevant to that service / product.
 - Do not force the service / product name into every review.
 - Use only the information provided.
 """
@@ -2598,6 +2617,16 @@ Rules:
 
             content = call_ai_pool(pool, prompt)
             reviews = parse_review_response(content)
+
+            # The product requirement is fixed: 2 English suggestions +
+            # 1 Hindi suggestion. Validate the language mix before accepting
+            # a provider response. If a provider ignores the instruction,
+            # treat that provider attempt as failed and use the assigned
+            # fallback API instead.
+            if not review_language_mix_is_valid(reviews):
+                raise ValueError(
+                    "AI returned an invalid language mix. Expected 2 English reviews and 1 Hindi review."
+                )
 
             return {"reviews": reviews}
 

@@ -106,7 +106,10 @@ document.getElementById("generate").addEventListener("click",async function(){
   cards.innerHTML="";
   reviews.forEach((text,index)=>{
    const card=document.createElement("article"),heading=document.createElement("h3"),p=document.createElement("p"),copy=document.createElement("button");
-   card.className="review-card";heading.textContent="Review "+(index+1);p.className="review-text";p.textContent=text;
+   card.className="review-card";
+   const languageLabels=["Review 1 · English","Review 2 · English","Review 3 · Hindi"];
+   heading.textContent=languageLabels[index] || ("Review "+(index+1));
+   p.className="review-text";p.textContent=text;
    copy.type="button";copy.className="copy-btn";copy.textContent="Copy Review";
    copy.addEventListener("click",async()=>{
     try{await navigator.clipboard.writeText(text);copy.textContent="Copied ✓";copy.classList.add("copied");setTimeout(()=>{copy.textContent="Copy Review";copy.classList.remove("copied")},1600)}

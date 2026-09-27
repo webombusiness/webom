@@ -450,7 +450,8 @@ document.getElementById("generateBtn").addEventListener("click", async () => {
             card.className = "review-card";
 
             const heading = document.createElement("h3");
-            heading.textContent = "Review " + (index + 1);
+            const languageLabels = ["Review 1 · English", "Review 2 · English", "Review 3 · Hindi"];
+            heading.textContent = languageLabels[index] || ("Review " + (index + 1));
 
             const text = document.createElement("p");
             text.className = "review-text";
