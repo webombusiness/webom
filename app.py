@@ -907,28 +907,25 @@ def parse_review_response(content):
 
 
 def review_language_mix_is_valid(reviews):
-    """Validate the required output: English, English, Hindi (Devanagari)."""
+    """Validate the required output: English, English, natural Roman Hinglish."""
     if not isinstance(reviews, list) or len(reviews) != 3:
         return False
 
     english_reviews = reviews[:2]
-    hindi_review = reviews[2]
+    hinglish_review = reviews[2]
 
     if not all(isinstance(review, str) and review.strip() for review in english_reviews):
         return False
-    if not isinstance(hindi_review, str) or not hindi_review.strip():
+    if not isinstance(hinglish_review, str) or not hinglish_review.strip():
         return False
 
-    # Review 3 must contain a meaningful amount of Devanagari text.
-    # This allows normal brand/service names in English without accepting
-    # Roman Hindi as the Hindi suggestion.
-    devanagari_count = len(re.findall(r"[\u0900-\u097F]", hindi_review))
-    hindi_letters = len(re.findall(r"[\u0900-\u097F]", hindi_review))
-    latin_letters = len(re.findall(r"[A-Za-z]", hindi_review))
+    # Review 3 must be written in Roman script. Do not accept Devanagari.
+    hinglish_latin = len(re.findall(r"[A-Za-z]", hinglish_review))
+    hinglish_devanagari = len(re.findall(r"[\u0900-\u097F]", hinglish_review))
 
-    if devanagari_count < 8:
+    if hinglish_latin < 8:
         return False
-    if hindi_letters < max(8, latin_letters):
+    if hinglish_devanagari > 0:
         return False
 
     # The first two suggestions should primarily be English. Allow business
@@ -2582,16 +2579,16 @@ Overall satisfaction: {recommend or "Not provided"}
 Create exactly 3 different review suggestions in this exact language order:
 1. English
 2. English
-3. Hindi in Devanagari script (हिन्दी)
+3. Roman Hinglish
 
 Rules:
 - Write only valid JSON.
 - Return exactly this format:
-["English review 1", "English review 2", "हिंदी review 3"]
+["English review 1", "English review 2", "Roman Hinglish review 3"]
 - Review 1 must be natural, simple English.
 - Review 2 must be natural, simple English and different from Review 1.
-- Review 3 MUST be natural Hindi written in Devanagari script. Do not write Roman Hindi/Hinglish for Review 3.
-- Review 3 may keep necessary business names or common brand/service names in their original form, but the sentence itself must be Hindi.
+- Review 3 MUST be natural Roman Hinglish. Do not write Devanagari Hindi for Review 3.
+- Review 3 may keep necessary business names or common brand/service names in their original form.
 - Each review should be 2 to 4 sentences.
 - Do not invent specific events, prices, names, dates, or promises.
 - Do not make all reviews sound the same.
@@ -2625,7 +2622,7 @@ Rules:
             # fallback API instead.
             if not review_language_mix_is_valid(reviews):
                 raise ValueError(
-                    "AI returned an invalid language mix. Expected 2 English reviews and 1 Hindi review."
+                    "AI returned an invalid language mix. Expected 2 English reviews and 1 Roman Hinglish review."
                 )
 
             return {"reviews": reviews}
